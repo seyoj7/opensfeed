@@ -6,7 +6,7 @@ import keyring
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from database import Database
+from database import Sessions
 
 KEYRING_SERVICE = "openfeed"
 KEYRING_ACCOUNT = "session-encryption-key"
@@ -15,7 +15,7 @@ ENCRYPTED_PREFIX = "v1:"
 
 class SessionManager:
     def __init__(self):
-        self.db = Database()
+        self.db = Sessions()
 
     def _key(self, create=False):
         stored = keyring.get_password(KEYRING_SERVICE, KEYRING_ACCOUNT)

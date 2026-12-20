@@ -1,13 +1,13 @@
 import json
 import sqlite3
-from config import POSTS_DATABASE_PATH, SESSION_DATABASE_PATH
+from config import DATABASE_PATH
 
 
-class Database:
+class Sessions:
     def __init__(self):
-        SESSION_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-        self.connection = sqlite3.connect(SESSION_DATABASE_PATH)
+        self.connection = sqlite3.connect(DATABASE_PATH)
         self.create_tables()
 
     def create_tables(self):
@@ -24,10 +24,10 @@ class Database:
         self.connection.close()
 
 
-class PostDatabase:
+class Posts:
     def __init__(self):
-        POSTS_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(POSTS_DATABASE_PATH, timeout=300)
+        DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        self.connection = sqlite3.connect(DATABASE_PATH, timeout=300)
         self.connection.execute("""
             CREATE TABLE IF NOT EXISTS posts (
                 platform TEXT NOT NULL,

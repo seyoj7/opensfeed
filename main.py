@@ -4,7 +4,7 @@ import argparse
 import io
 import sys
 from urllib.parse import urlsplit
-from database import PostDatabase
+from database import Posts
 from platforms.instagram import Instagram
 from platforms.x import X
 from services.downloader import download_images, download_videos
@@ -25,7 +25,7 @@ async def main():
         if args.url:
             post = await platform.fetch(args.url)
             post_id = urlsplit(args.url).path.strip("/").split("/")[-1]
-            db = PostDatabase()
+            db = Posts()
             try:
                 db.connection.execute("BEGIN IMMEDIATE")
                 try:
