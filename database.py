@@ -3,32 +3,21 @@ import sqlite3
 from config import DATABASE_PATH
 
 
-class Sessions:
-    def __init__(self):
-        DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+def _connect():
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(DATABASE_PATH, timeout=300)
 
-        self.connection = sqlite3.connect(DATABASE_PATH)
-        self.create_tables()
 
-    def create_tables(self):
-        self.connection.execute("""
+def initialize_database(connection):
+    with connection:
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
                 platform TEXT PRIMARY KEY,
                 storage_state TEXT NOT NULL,
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
             """)
-        self.connection.commit()
-
-    def close(self):
-        self.connection.close()
-
-
-class Posts:
-    def __init__(self):
-        DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(DATABASE_PATH, timeout=300)
-        self.connection.execute("""
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS posts (
                 platform TEXT NOT NULL,
                 post_id TEXT NOT NULL,
@@ -44,27 +33,24 @@ class Posts:
                 PRIMARY KEY (platform, post_id)
             )
             """)
-        columns = {row[1] for row in self.connection.execute("PRAGMA table_info(posts)")}
-        for name in ("local_image_paths", "local_audio_paths", "transcriptions"):
-            if name not in columns:
-                self.connection.execute(
-                    f"ALTER TABLE posts ADD COLUMN {name} TEXT NOT NULL DEFAULT '[]'"
-                )
-        if self.connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transcriptions'"
-        ).fetchone():
-            rows = self.connection.execute(
-                """SELECT platform, post_id, video_index, audio_path, language, transcription
-                   FROM transcriptions ORDER BY platform, post_id, video_index"""
-            ).fetchall()
-            for platform, post_id, index, audio_path, language, transcription in rows:
-                self.save_transcription(
-                    platform, post_id, index,
-                    {"audio_path": audio_path, "language": language,
-                     "transcription": json.loads(transcription)["text"]},
-                )
-            self.connection.execute("DROP TABLE transcriptions")
-        self.connection.commit()
+
+
+class Sessions:
+    def __init__(self):
+        self.connection = _connect()
+        self.create_tables()
+
+    def create_tables(self):
+        initialize_database(self.connection)
+
+    def close(self):
+        self.connection.close()
+
+
+class Posts:
+    def __init__(self):
+        self.connection = _connect()
+        initialize_database(self.connection)
 
     def get_media_paths(self, platform, post_id):
         row = self.connection.execute(
