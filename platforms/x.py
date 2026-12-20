@@ -3,17 +3,18 @@ import re
 from urllib.parse import urlsplit
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from platforms.base import BasePlatform, Post
 from services.browser import BrowserManager
 from services.auth import SessionManager
 
 
-class X:
+class X(BasePlatform):
     def __init__(self):
         self.browser = BrowserManager()
         self.session = SessionManager()
         self.platform = "x"
 
-    async def login(self):
+    async def login(self) -> None:
         saved_state = self.session.load(self.platform)
         context = await self.browser.new_context(saved_state)
 
@@ -75,7 +76,7 @@ class X:
             if own_page:
                 await page.close()
 
-    async def fetch(self, url):
+    async def fetch(self, url: str) -> Post:
         parsed = urlsplit(url)
         path = parsed.path.strip("/").split("/")
         if (
@@ -192,6 +193,6 @@ class X:
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch X page: {exc}") from exc
 
-    async def close(self):
+    async def close(self) -> None:
         await self.browser.close()
         self.session.close()

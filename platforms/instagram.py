@@ -1,17 +1,18 @@
 from urllib.parse import urlsplit
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from platforms.base import BasePlatform, Post
 from services.browser import BrowserManager
 from services.auth import SessionManager
 
 
-class Instagram:
+class Instagram(BasePlatform):
     def __init__(self):
         self.browser = BrowserManager()
         self.session = SessionManager()
         self.platform = "instagram"
 
-    async def login(self):
+    async def login(self) -> None:
         saved_state = self.session.load(self.platform)
         context = await self.browser.new_context(saved_state)
 
@@ -64,7 +65,7 @@ class Instagram:
             if own_page:
                 await page.close()
 
-    async def fetch(self, url):
+    async def fetch(self, url: str) -> Post:
         parsed = urlsplit(url)
         path = parsed.path.strip("/").split("/")
         if (
@@ -83,6 +84,8 @@ class Instagram:
         try:
             context = await self.browser.new_context(saved_state)
             try:
+                if not await self.is_logged_in(context):
+                    raise RuntimeError("Instagram session expired; log in again")
                 page = await context.new_page()
                 try:
                     response = await page.goto(url, wait_until="domcontentloaded")
@@ -168,6 +171,6 @@ class Instagram:
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch Instagram page: {exc}") from exc
 
-    async def close(self):
+    async def close(self) -> None:
         await self.browser.close()
         self.session.close()
