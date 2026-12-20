@@ -8,6 +8,7 @@ from database import PostDatabase
 from platforms.instagram import Instagram
 from platforms.x import X
 from services.downloader import download_images, download_videos
+from services.transcriber import transcribe_video
 
 
 async def main():
@@ -29,9 +30,24 @@ async def main():
             db = PostDatabase()
             try:
                 record = db.save(args.platform, post_id, post, video_paths)
+                transcriptions = []
+                record["local_audio_paths"] = []
+                for index, video_path in enumerate(video_paths):
+                    transcription = db.get_transcription(args.platform, post_id, index)
+                    if transcription is None:
+                        result = transcribe_video(video_path)
+                        transcription = db.save_transcription(
+                            args.platform, post_id, index, result
+                        )
+                    record["local_audio_paths"].append(transcription["audio_path"])
+                    transcriptions.append(
+                        {"language": transcription["language"],
+                         "transcription": transcription["transcription"]}
+                    )
             finally:
                 db.close()
             record["local_image_paths"] = image_paths
+            record["transcriptions"] = transcriptions
             if isinstance(sys.stdout, io.TextIOWrapper):
                 sys.stdout.reconfigure(encoding="utf-8")
             print(json.dumps(record, indent=4, ensure_ascii=False))
