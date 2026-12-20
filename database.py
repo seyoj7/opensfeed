@@ -27,7 +27,7 @@ class Database:
 class PostDatabase:
     def __init__(self):
         POSTS_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(POSTS_DATABASE_PATH)
+        self.connection = sqlite3.connect(POSTS_DATABASE_PATH, timeout=300)
         self.connection.execute("""
             CREATE TABLE IF NOT EXISTS posts (
                 platform TEXT NOT NULL,
@@ -38,13 +38,14 @@ class PostDatabase:
                 image_urls TEXT NOT NULL,
                 video_urls TEXT NOT NULL,
                 local_video_paths TEXT NOT NULL,
+                local_image_paths TEXT NOT NULL DEFAULT '[]',
                 local_audio_paths TEXT NOT NULL DEFAULT '[]',
                 transcriptions TEXT NOT NULL DEFAULT '[]',
                 PRIMARY KEY (platform, post_id)
             )
             """)
         columns = {row[1] for row in self.connection.execute("PRAGMA table_info(posts)")}
-        for name in ("local_audio_paths", "transcriptions"):
+        for name in ("local_image_paths", "local_audio_paths", "transcriptions"):
             if name not in columns:
                 self.connection.execute(
                     f"ALTER TABLE posts ADD COLUMN {name} TEXT NOT NULL DEFAULT '[]'"
@@ -65,7 +66,15 @@ class PostDatabase:
             self.connection.execute("DROP TABLE transcriptions")
         self.connection.commit()
 
-    def save(self, platform, post_id, post, video_paths):
+    def get_media_paths(self, platform, post_id):
+        row = self.connection.execute(
+            """SELECT local_video_paths, local_image_paths FROM posts
+               WHERE platform = ? AND post_id = ?""",
+            (platform, post_id),
+        ).fetchone()
+        return tuple(map(json.loads, row)) if row else ([], [])
+
+    def save(self, platform, post_id, post, video_paths, image_paths):
         existing = self.connection.execute(
             "SELECT local_audio_paths, transcriptions FROM posts WHERE platform = ? AND post_id = ?",
             (platform, post_id),
@@ -79,8 +88,9 @@ class PostDatabase:
         self.connection.execute(
             """INSERT OR REPLACE INTO posts
                (platform, post_id, username, caption, posting_date,
-                image_urls, video_urls, local_video_paths, local_audio_paths, transcriptions)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                image_urls, video_urls, local_video_paths, local_image_paths,
+                local_audio_paths, transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 platform,
                 post_id,
@@ -90,6 +100,7 @@ class PostDatabase:
                 json.dumps(post["image_urls"], ensure_ascii=False),
                 json.dumps(post["video_urls"], ensure_ascii=False),
                 json.dumps(video_paths, ensure_ascii=False),
+                json.dumps(image_paths, ensure_ascii=False),
                 *existing,
             ),
         )

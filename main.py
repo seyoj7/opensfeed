@@ -24,12 +24,26 @@ async def main():
     try:
         if args.url:
             post = await platform.fetch(args.url)
-            video_paths = download_videos(post["video_urls"])
-            image_paths = download_images(post["image_urls"])
             post_id = urlsplit(args.url).path.strip("/").split("/")[-1]
             db = PostDatabase()
             try:
-                record = db.save(args.platform, post_id, post, video_paths)
+                db.connection.execute("BEGIN IMMEDIATE")
+                try:
+                    existing_videos, existing_images = db.get_media_paths(
+                        args.platform, post_id
+                    )
+                    video_paths = download_videos(
+                        post["video_urls"], args.platform, post_id, existing_videos
+                    )
+                    image_paths = download_images(
+                        post["image_urls"], args.platform, post_id, existing_images
+                    )
+                    record = db.save(
+                        args.platform, post_id, post, video_paths, image_paths
+                    )
+                except Exception:
+                    db.connection.rollback()
+                    raise
                 transcriptions = []
                 record["local_audio_paths"] = []
                 for index, video_path in enumerate(video_paths):
