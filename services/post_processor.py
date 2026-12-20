@@ -31,8 +31,10 @@ def _process_post(platform, url, post):
                 transcription = db.save_transcription(platform, post_id, index, result)
             record["local_audio_paths"].append(transcription["audio_path"])
             transcriptions.append(
-                {"language": transcription["language"],
-                 "transcription": transcription["transcription"]}
+                {
+                    "language": transcription["language"],
+                    "transcription": transcription["transcription"],
+                }
             )
     finally:
         db.close()

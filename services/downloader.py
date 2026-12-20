@@ -1,9 +1,12 @@
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
+from uuid import uuid4
+
 from config import IMAGE_DIR, VIDEO_DIR
 
 
@@ -19,6 +22,44 @@ def _exists(path):
     return path.is_file() and path.stat().st_size > 0
 
 
+def _validate_url(url, index, kind):
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError(f"{kind} {index} does not have a valid HTTPS URL")
+    if kind == "Video" and not parsed.path.lower().endswith((".mp4", ".m3u8")):
+        raise ValueError(f"Video {index} is not an MP4 or M3U8 URL")
+    return parsed
+
+
+def _existing_file(existing_paths, index, candidates):
+    if index <= len(existing_paths) and existing_paths[index - 1]:
+        saved = Path(existing_paths[index - 1])
+        if _exists(saved):
+            return saved
+    return next((path for path in candidates if _exists(path)), None)
+
+
+@contextmanager
+def _temporary_file(path):
+    temporary = path.with_name(f"{path.stem}.{uuid4().hex}.part{path.suffix}")
+    try:
+        yield temporary
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _ffmpeg():
+    ffmpeg = Path(__file__).resolve().parent.parent / "bin" / "ffmpeg.exe"
+    if not ffmpeg.is_file():
+        ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError(
+            "Place ffmpeg.exe in the project's bin folder or add FFmpeg to PATH"
+        )
+    return ffmpeg
+
+
 def download_videos(urls, platform, post_id, existing_paths=()):
     if not urls:
         return []
@@ -29,45 +70,37 @@ def download_videos(urls, platform, post_id, existing_paths=()):
     try:
         for index, url in enumerate(urls, 1):
             name = _filename(platform, post_id, index)
-            parsed = urlsplit(url)
-            if parsed.scheme != "https" or not parsed.hostname:
-                raise ValueError(f"Video {index} does not have a valid HTTPS URL")
-            if not parsed.path.lower().endswith((".mp4", ".m3u8")):
-                raise ValueError(f"Video {index} is not an MP4 or M3U8 URL")
-            existing = (
-                Path(existing_paths[index - 1])
-                if index <= len(existing_paths) and existing_paths[index - 1]
-                else None
-            )
-            if existing and _exists(existing):
+            parsed = _validate_url(url, index, "Video")
+            path = VIDEO_DIR / f"{name}.mp4"
+            existing = _existing_file(existing_paths, index, (path,))
+            if existing:
                 paths.append(existing)
                 continue
-            path = VIDEO_DIR / f"{name}.mp4"
-            if _exists(path):
-                paths.append(path)
-                continue
-            temporary = path.with_suffix(".part.mp4")
             try:
-                temporary.unlink(missing_ok=True)
-                if parsed.path.lower().endswith(".m3u8"):
-                    ffmpeg = Path(__file__).resolve().parent.parent / "bin" / "ffmpeg.exe"
-                    if not ffmpeg.is_file():
-                        ffmpeg = shutil.which("ffmpeg")
-                    if not ffmpeg:
-                        raise RuntimeError("Place ffmpeg.exe in the project's bin folder or add FFmpeg to PATH")
-                    subprocess.run(
-                        [str(ffmpeg), "-nostdin", "-loglevel", "error", "-i", url,
-                         "-c", "copy", str(temporary)],
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                    )
-                else:
-                    with urlopen(url, timeout=30) as source, temporary.open("xb") as target:
-                        shutil.copyfileobj(source, target)
-                temporary.replace(path)
+                with _temporary_file(path) as temporary:
+                    if parsed.path.lower().endswith(".m3u8"):
+                        subprocess.run(
+                            [
+                                str(_ffmpeg()),
+                                "-nostdin",
+                                "-loglevel",
+                                "error",
+                                "-i",
+                                url,
+                                "-c",
+                                "copy",
+                                str(temporary),
+                            ],
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                        )
+                    else:
+                        with urlopen(url, timeout=30) as source, temporary.open(
+                            "xb"
+                        ) as target:
+                            shutil.copyfileobj(source, target)
             except (OSError, subprocess.CalledProcessError) as exc:
-                temporary.unlink(missing_ok=True)
                 raise RuntimeError(f"Could not download video {index}: {exc}") from exc
             paths.append(path)
             created_paths.append(path)
@@ -95,41 +128,30 @@ def download_images(urls, platform, post_id, existing_paths=()):
     try:
         for index, url in enumerate(urls, 1):
             name = _filename(platform, post_id, index)
-            parsed = urlsplit(url)
-            if parsed.scheme != "https" or not parsed.hostname:
-                raise ValueError(f"Image {index} does not have a valid HTTPS URL")
-            existing = (
-                Path(existing_paths[index - 1])
-                if index <= len(existing_paths) and existing_paths[index - 1]
-                else None
-            )
-            if existing and _exists(existing):
-                paths.append(existing)
-                continue
-            saved = next(
-                (IMAGE_DIR / f"{name}{ext}" for ext in extensions.values()
-                 if _exists(IMAGE_DIR / f"{name}{ext}")),
-                None,
+            _validate_url(url, index, "Image")
+            saved = _existing_file(
+                existing_paths,
+                index,
+                (IMAGE_DIR / f"{name}{ext}" for ext in extensions.values()),
             )
             if saved:
                 paths.append(saved)
                 continue
             try:
                 with urlopen(url, timeout=30) as source:
-                    content_type = source.headers.get("Content-Type", "").split(";")[0].lower()
+                    content_type = (
+                        source.headers.get("Content-Type", "").split(";")[0].lower()
+                    )
                     extension = extensions.get(content_type)
                     if not extension:
-                        raise ValueError(f"Image {index} has an unsupported content type: {content_type or 'missing'}")
+                        raise ValueError(
+                            f"Image {index} has an unsupported content type: "
+                            f"{content_type or 'missing'}"
+                        )
                     path = IMAGE_DIR / f"{name}{extension}"
-                    temporary = path.with_suffix(f".part{extension}")
-                    try:
-                        temporary.unlink(missing_ok=True)
+                    with _temporary_file(path) as temporary:
                         with temporary.open("xb") as target:
                             shutil.copyfileobj(source, target)
-                        temporary.replace(path)
-                    except OSError:
-                        temporary.unlink(missing_ok=True)
-                        raise
             except OSError as exc:
                 raise RuntimeError(f"Could not download image {index}: {exc}") from exc
             paths.append(path)
