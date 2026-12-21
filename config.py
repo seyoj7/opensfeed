@@ -8,6 +8,8 @@ DATABASE_PATH = STORAGE_DIR / "opensfeed.db"
 VIDEO_DIR = STORAGE_DIR / "videos"
 IMAGE_DIR = STORAGE_DIR / "images"
 MAX_VIDEO_DURATION_SECONDS = 300
+FRAMES_DIR = STORAGE_DIR / "frames"
+DEBUG_SAVE_FRAMES = True
 
 # Browser configuration
 HEADLESS = False

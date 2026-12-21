@@ -1,8 +1,10 @@
 import asyncio
+import logging
 from urllib.parse import urlsplit
 
 from database import Posts
 from services.downloader import download_images, download_videos
+from services.frames import extract_frames
 from services.transcriber import transcribe_video
 
 
@@ -27,6 +29,11 @@ def _process_post(platform, url, post):
             if video_path is None:
                 transcriptions.append(None)
                 continue
+            try:
+                for _ in extract_frames(video_path):
+                    pass
+            except (OSError, RuntimeError) as exc:
+                logging.warning("Could not extract frames from %s: %s", video_path, exc)
             transcription = db.get_transcription(platform, post_id, index)
             if transcription is None:
                 result = transcribe_video(video_path)

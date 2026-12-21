@@ -4,4 +4,4 @@ __pycache__
 PLANS.md
 bin/
 .env
-test
+tests
