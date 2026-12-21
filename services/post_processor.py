@@ -24,6 +24,9 @@ def _process_post(platform, url, post):
         record = db.save(platform, post_id, post, video_paths, image_paths)
         transcriptions = []
         for index, video_path in enumerate(video_paths):
+            if video_path is None:
+                transcriptions.append(None)
+                continue
             transcription = db.get_transcription(platform, post_id, index)
             if transcription is None:
                 result = transcribe_video(video_path)

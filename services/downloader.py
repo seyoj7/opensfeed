@@ -1,3 +1,5 @@
+import logging
+import math
 import re
 import shutil
 import subprocess
@@ -7,7 +9,7 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 from uuid import uuid4
 
-from config import IMAGE_DIR, VIDEO_DIR
+from config import IMAGE_DIR, MAX_VIDEO_DURATION_SECONDS, VIDEO_DIR
 
 
 def _filename(platform, post_id, index):
@@ -60,6 +62,35 @@ def _ffmpeg():
     return ffmpeg
 
 
+def _video_duration(source):
+    ffprobe = Path(__file__).resolve().parent.parent / "bin" / "ffprobe.exe"
+    if not ffprobe.is_file():
+        ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("FFprobe is not available")
+
+    result = subprocess.run(
+        [
+            str(ffprobe),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    duration = float(result.stdout.strip())
+    if not math.isfinite(duration) or duration < 0:
+        raise ValueError("Invalid video duration")
+    return duration
+
+
 def download_videos(urls, platform, post_id, existing_paths=()):
     if not urls:
         return []
@@ -73,6 +104,20 @@ def download_videos(urls, platform, post_id, existing_paths=()):
             parsed = _validate_url(url, index, "Video")
             path = VIDEO_DIR / f"{name}.mp4"
             existing = _existing_file(existing_paths, index, (path,))
+            try:
+                duration = _video_duration(existing or url)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                logging.warning("Skipping video %s: FFprobe could not determine its duration", index)
+                paths.append(None)
+                continue
+            if duration > MAX_VIDEO_DURATION_SECONDS:
+                logging.warning(
+                    "Skipping video %s: duration exceeds %s seconds",
+                    index,
+                    MAX_VIDEO_DURATION_SECONDS,
+                )
+                paths.append(None)
+                continue
             if existing:
                 paths.append(existing)
                 continue
@@ -108,7 +153,7 @@ def download_videos(urls, platform, post_id, existing_paths=()):
         for path in created_paths:
             path.unlink(missing_ok=True)
         raise
-    return [str(path) for path in paths]
+    return [str(path) if path else None for path in paths]
 
 
 def download_images(urls, platform, post_id, existing_paths=()):
