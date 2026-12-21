@@ -28,7 +28,6 @@ def initialize_database(connection):
                 video_urls TEXT NOT NULL,
                 local_video_paths TEXT NOT NULL,
                 local_image_paths TEXT NOT NULL DEFAULT '[]',
-                local_audio_paths TEXT NOT NULL DEFAULT '[]',
                 transcriptions TEXT NOT NULL DEFAULT '[]',
                 PRIMARY KEY (platform, post_id)
             )
@@ -62,9 +61,9 @@ class Posts:
 
     def save(self, platform, post_id, post, video_paths, image_paths):
         existing = self.connection.execute(
-            "SELECT local_audio_paths, transcriptions FROM posts WHERE platform = ? AND post_id = ?",
+            "SELECT transcriptions FROM posts WHERE platform = ? AND post_id = ?",
             (platform, post_id),
-        ).fetchone() or ("[]", "[]")
+        ).fetchone()
         record = {
             "platform": platform,
             "post_id": post_id,
@@ -75,8 +74,8 @@ class Posts:
             """INSERT OR REPLACE INTO posts
                (platform, post_id, username, caption, posting_date,
                 image_urls, video_urls, local_video_paths, local_image_paths,
-                local_audio_paths, transcriptions)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 platform,
                 post_id,
@@ -87,7 +86,7 @@ class Posts:
                 json.dumps(post["video_urls"], ensure_ascii=False),
                 json.dumps(video_paths, ensure_ascii=False),
                 json.dumps(image_paths, ensure_ascii=False),
-                *existing,
+                existing[0] if existing else "[]",
             ),
         )
         self.connection.commit()
@@ -98,41 +97,35 @@ class Posts:
 
     def get_transcription(self, platform, post_id, video_index):
         row = self.connection.execute(
-            """SELECT local_audio_paths, transcriptions FROM posts
+            """SELECT transcriptions FROM posts
                WHERE platform = ? AND post_id = ?""",
             (platform, post_id),
         ).fetchone()
         if row is None:
             return None
-        audio_paths, transcriptions = map(json.loads, row)
+        transcriptions = json.loads(row[0])
         if video_index >= len(transcriptions) or transcriptions[video_index] is None:
             return None
-        return {
-            "audio_path": audio_paths[video_index],
-            **transcriptions[video_index],
-        }
+        return transcriptions[video_index]
 
     def save_transcription(self, platform, post_id, video_index, result):
         row = self.connection.execute(
-            """SELECT local_audio_paths, transcriptions FROM posts
+            """SELECT transcriptions FROM posts
                WHERE platform = ? AND post_id = ?""",
             (platform, post_id),
         ).fetchone()
         if row is None:
             raise ValueError(f"Post not found: {platform}/{post_id}")
-        audio_paths, transcriptions = map(json.loads, row)
+        transcriptions = json.loads(row[0])
         while len(transcriptions) <= video_index:
-            audio_paths.append(None)
             transcriptions.append(None)
-        audio_paths[video_index] = result["audio_path"]
         transcriptions[video_index] = {
             "language": result["language"], "transcription": result["transcription"]
         }
         self.connection.execute(
-            """UPDATE posts SET local_audio_paths = ?, transcriptions = ?
+            """UPDATE posts SET transcriptions = ?
                WHERE platform = ? AND post_id = ?""",
             (
-                json.dumps(audio_paths, ensure_ascii=False),
                 json.dumps(transcriptions, ensure_ascii=False),
                 platform, post_id,
             ),

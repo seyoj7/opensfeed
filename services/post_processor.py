@@ -23,13 +23,11 @@ def _process_post(platform, url, post):
         )
         record = db.save(platform, post_id, post, video_paths, image_paths)
         transcriptions = []
-        record["local_audio_paths"] = []
         for index, video_path in enumerate(video_paths):
             transcription = db.get_transcription(platform, post_id, index)
             if transcription is None:
                 result = transcribe_video(video_path)
                 transcription = db.save_transcription(platform, post_id, index, result)
-            record["local_audio_paths"].append(transcription["audio_path"])
             transcriptions.append(
                 {
                     "language": transcription["language"],
