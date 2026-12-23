@@ -8,6 +8,7 @@ class Post(TypedDict):
     image_urls: list[str]
     video_urls: list[str | None]
     is_video: bool
+    is_image: bool
     posting_date: str | None
 
 

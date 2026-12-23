@@ -287,7 +287,8 @@ const extractPost = ({ username, postId, videoUrls }) => {
         caption,
         image_urls: images,
         video_urls: videoUrls,
-        is_video: videoUrls.length > 0,
+        is_video: videoUrls.some(Boolean),
+        is_image: images.length > 0,
         posting_date:
             permalink.querySelector('time')?.dateTime ||
             meta('article:published_time') ||

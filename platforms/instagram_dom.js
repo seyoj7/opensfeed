@@ -96,6 +96,7 @@ const extractPost = (shortcode) => {
         }
     }
 
+    const uniqueImages = [...new Set(images)];
     return {
         username:
             media?.user?.username ||
@@ -103,9 +104,10 @@ const extractPost = (shortcode) => {
             ogUsernameForShortcode(shortcode) ||
             null,
         caption,
-        image_urls: [...new Set(images)],
+        image_urls: uniqueImages,
         video_urls: videos,
         is_video: isVideo,
+        is_image: uniqueImages.length > 0,
         posting_date: media?.taken_at
             ? new Date(media.taken_at * 1000).toISOString()
             : article?.querySelector('time[datetime]')?.dateTime ||
