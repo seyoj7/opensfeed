@@ -133,16 +133,22 @@ class Instagram(BasePlatform):
                             || title.match(/ on Instagram: ["“](.*)["”]$/)?.[1]
                             || null;
                         const items = media?.carousel_media?.length ? media.carousel_media : media ? [media] : [];
-                        const images = items.map(item => item.image_versions2?.candidates?.[0]?.url)
+                        const isVideoItem = item => item.is_video || item.media_type === 2
+                            || (item.video_versions || []).length > 0;
+                        const isVideo = items.some(isVideoItem)
+                            || !!article?.querySelector('video') || !!meta('og:video')
+                            || meta('og:type') === 'video' || location.pathname.startsWith('/reel');
+                        const images = items.filter(item => !isVideoItem(item))
+                            .map(item => item.image_versions2?.candidates?.[0]?.url)
                             .filter(Boolean);
-                        if (!images.length) images.push(...[...(article?.querySelectorAll('img') || [])]
+                        if (!images.length && !isVideo) images.push(...[...(article?.querySelectorAll('img') || [])]
                             .filter(img => !img.closest('header') && img.naturalWidth >= 200)
                             .map(img => img.currentSrc || img.src));
                         const videos = items.flatMap(item =>
                             (item.video_versions || []).map(version => version.url));
                         if (!videos.length) videos.push(...[...(article?.querySelectorAll('video, video source') || [])]
                             .map(video => video.currentSrc || video.src));
-                        if (!images.length && meta('og:image')) images.push(meta('og:image'));
+                        if (!images.length && !isVideo && meta('og:image')) images.push(meta('og:image'));
                         if (meta('og:video')) videos.push(meta('og:video'));
                         const ogPath = meta('og:url') ? new URL(meta('og:url')).pathname.split('/').filter(Boolean) : [];
                         const ogUsername = ogPath[2] === shortcode ? ogPath[0] : null;
@@ -152,6 +158,7 @@ class Instagram(BasePlatform):
                             caption,
                             image_urls: [...new Set(images.filter(url => url?.startsWith('https://')))],
                             video_urls: [...new Set(videos.filter(url => url?.startsWith('https://')))],
+                            is_video: isVideo,
                             posting_date: media?.taken_at ? new Date(media.taken_at * 1000).toISOString()
                                 : article?.querySelector('time[datetime]')?.dateTime
                                 || meta('article:published_time') || null

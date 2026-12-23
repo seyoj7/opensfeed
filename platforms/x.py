@@ -159,12 +159,19 @@ class X(BasePlatform):
                         )?.content || null;
                         const link = document.querySelector(`a[href*="/status/${postId}"]`);
                         const article = link?.closest('[data-testid="tweet"]');
-                        const images = [...(article?.querySelectorAll('img[src*="pbs.twimg.com/media/"]') || [])]
-                            .map(image => image.currentSrc || image.src);
-                        if (!images.length && meta('og:image')) images.push(meta('og:image'));
+                        const postVideos = [...(article?.querySelectorAll('video') || [])];
                         const imagePath = meta('og:image') ? new URL(meta('og:image')).pathname : null;
                         const targetVideo = imagePath && [...document.querySelectorAll('video')]
                             .find(video => video.poster && new URL(video.poster).pathname === imagePath);
+                        const isVideo = postVideos.length > 0 || !!article?.querySelector('[data-testid="videoPlayer"]')
+                            || !!targetVideo || !!meta('og:video') || meta('twitter:card') === 'player';
+                        const posters = new Set(postVideos.filter(video => video.poster)
+                            .map(video => new URL(video.poster).pathname));
+                        if (targetVideo) posters.add(new URL(targetVideo.poster).pathname);
+                        const images = [...(article?.querySelectorAll('img[src*="pbs.twimg.com/media/"]') || [])]
+                            .map(image => image.currentSrc || image.src)
+                            .filter(url => !posters.has(new URL(url).pathname));
+                        if (!images.length && !isVideo && meta('og:image')) images.push(meta('og:image'));
                         const videos = [...(article?.querySelectorAll('video, video source') || [])]
                             .map(video => video.currentSrc || video.src);
                         if (targetVideo) videos.push(targetVideo.currentSrc || targetVideo.src);
@@ -177,6 +184,7 @@ class X(BasePlatform):
                                 || meta('og:description') || null,
                             image_urls: [...new Set(images.filter(url => url?.startsWith('https://')))],
                             video_urls: [...new Set(videos.filter(url => url?.startsWith('https://')))],
+                            is_video: isVideo,
                             posting_date: article?.querySelector('time[datetime]')?.dateTime
                                 || meta('article:published_time') || null
                         };
