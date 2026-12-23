@@ -17,7 +17,7 @@ def _process_post(platform, url, post):
     db = Posts()
     try:
         existing_videos, existing_images = db.get_media_paths(platform, post_id)
-        if post["is_video"] and not post["video_urls"]:
+        if post["is_video"] and not any(post["video_urls"]):
             logging.warning(
                 "Video detected in %s/%s, but no downloadable video URL was found; "
                 "skipping video download, frames, and transcription",

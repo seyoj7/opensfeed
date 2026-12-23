@@ -6,7 +6,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from config import IMAGE_DIR, MAX_VIDEO_DURATION_SECONDS, VIDEO_DIR
@@ -100,6 +100,9 @@ def download_videos(urls, platform, post_id, existing_paths=()):
     created_paths = []
     try:
         for index, url in enumerate(urls, 1):
+            if url is None:
+                paths.append(None)
+                continue
             name = _filename(platform, post_id, index)
             parsed = _validate_url(url, index, "Video")
             path = VIDEO_DIR / f"{name}.mp4"
@@ -183,7 +186,9 @@ def download_images(urls, platform, post_id, existing_paths=()):
                 paths.append(saved)
                 continue
             try:
-                with urlopen(url, timeout=30) as source:
+                with urlopen(
+                    Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30
+                ) as source:
                     content_type = (
                         source.headers.get("Content-Type", "").split(";")[0].lower()
                     )

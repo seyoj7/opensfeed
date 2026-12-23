@@ -6,7 +6,7 @@ class Post(TypedDict):
     username: str | None
     caption: str | None
     image_urls: list[str]
-    video_urls: list[str]
+    video_urls: list[str | None]
     is_video: bool
     posting_date: str | None
 
