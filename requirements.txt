@@ -1,0 +1,7 @@
+camoufox
+cryptography
+groq
+keyring
+mcp
+playwright
+python-dotenv
