@@ -1,11 +1,15 @@
+import asyncio
 import logging
 import sys
 from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
+from playwright.async_api import BrowserContext, Page
 
 from platforms.instagram import Instagram
 from platforms.x import X
+from services.auth import SessionManager
+from services.browser import BrowserManager
 from services.post_processor import process_post
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -19,15 +23,97 @@ PLATFORMS = {
     "x": X,
 }
 
+STARTUP_PLATFORMS = {
+    "instagram": ("https://www.instagram.com/", "python main.py ig"),
+    "x": ("https://x.com/home", "python main.py x"),
+}
+
+browser_manager: BrowserManager | None = None
+browser_context: BrowserContext | None = None
+tabs: dict[str, Page] = {}
+tab_locks: dict[str, asyncio.Lock] = {
+    platform: asyncio.Lock() for platform in PLATFORMS
+}
+
+
+async def startup() -> None:
+    global browser_manager, browser_context
+
+    sessions = SessionManager()
+    try:
+        states = {}
+        for platform, (_, login_cmd) in STARTUP_PLATFORMS.items():
+            state = sessions.load(platform)
+            if state is None:
+                logger.warning(
+                    "No saved %s session; please log in with `%s`",
+                    platform,
+                    login_cmd,
+                )
+            else:
+                states[platform] = state
+    finally:
+        sessions.close()
+
+    browser_manager = BrowserManager()
+    if not states:
+        await browser_manager.start()
+        return
+
+    storage_state = {
+        "cookies": [c for state in states.values() for c in state.get("cookies", [])],
+        "origins": [o for state in states.values() for o in state.get("origins", [])],
+    }
+    browser_context = await browser_manager.new_context(storage_state=storage_state)
+    first_page: Page | None = None
+    for platform in states:
+        if first_page is None:
+            page = await browser_context.new_page()
+            first_page = page
+        else:
+            async with browser_context.expect_page() as page_info:
+                await first_page.evaluate(
+                    "window.open('about:blank', '_blank', 'noopener')"
+                )
+            page = await page_info.value
+        tabs[platform] = page
+
+    for platform, page in tabs.items():
+        home_url = STARTUP_PLATFORMS[platform][0]
+        await page.goto(home_url, wait_until="domcontentloaded")
+        logger.info("Opened %s tab at %s", platform, home_url)
+
+
+async def shutdown() -> None:
+    global browser_manager, browser_context
+    tabs.clear()
+    try:
+        if browser_context is not None:
+            await browser_context.close()
+    finally:
+        browser_context = None
+        if browser_manager is not None:
+            await browser_manager.close()
+            browser_manager = None
+
 
 @mcp.tool()
 async def fetch_post(platform: Literal["instagram", "x"], url: str) -> dict:
     """Fetch an Instagram post or Reel, or an X post, by its URL."""
-    
+
     logger.info("fetch_post request: platform=%s url=%s", platform, url)
+    page = tabs.get(platform)
+    if page is None:
+        login_cmd = STARTUP_PLATFORMS[platform][1]
+        error = RuntimeError(
+            f"No {platform} tab available; please log in with `{login_cmd}`"
+        )
+        logger.error("fetch_post failed: platform=%s url=%s (%s)", platform, url, error)
+        raise error
     client = PLATFORMS[platform]()
     try:
-        post = await client.fetch(url)
+        async with tab_locks[platform]:
+            post = await client.fetch_with_page(page, url)
         result = await process_post(platform, url, post)
     except Exception:
         logger.exception("fetch_post failed: platform=%s url=%s", platform, url)
@@ -38,6 +124,14 @@ async def fetch_post(platform: Literal["instagram", "x"], url: str) -> dict:
     return result
 
 
+async def main() -> None:
+    try:
+        await startup()
+        print("Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr)
+        await mcp.run_streamable_http_async()
+    finally:
+        await shutdown()
+
+
 if __name__ == "__main__":
-    print("Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr)
-    mcp.run(transport="streamable-http")
+    asyncio.run(main())

@@ -250,8 +250,66 @@ class X(BasePlatform):
             video_urls.append(url)
         return video_urls
 
-    async def fetch(self, url: str) -> Post:
+    async def fetch_with_page(self, page, url: str) -> Post:
         username, post_id = _parse_post_url(url)
+        recorded_urls: list[str] = []
+
+        def record_playlist(resp):
+            if _is_playlist_response(resp) and resp.url not in recorded_urls:
+                recorded_urls.append(resp.url)
+
+        page.on("response", record_playlist)
+        try:
+            response = await page.goto(url, wait_until="domcontentloaded")
+            if response is not None and not response.ok:
+                raise RuntimeError(f"X returned HTTP {response.status}")
+            if "/i/flow/login" in page.url or "/login" in page.url:
+                raise RuntimeError("X session expired; log in again")
+
+            target_args = {"username": username, "postId": post_id}
+            try:
+                await page.wait_for_function(
+                    _js("waitForTarget"),
+                    arg=target_args,
+                    timeout=10_000,
+                )
+            except PlaywrightTimeoutError as exc:
+                raise RuntimeError(
+                    "X post data was not found on the page"
+                ) from exc
+
+            players = await page.evaluate(_js("getPlayers"), target_args)
+            if players is None:
+                raise RuntimeError("X post data was not found on the page")
+
+            video_urls = await self._capture_video_urls(
+                page, username, post_id, players, recorded_urls
+            )
+            post = await page.evaluate(
+                _js("extractPost"),
+                {**target_args, "videoUrls": video_urls},
+            )
+            if not post:
+                raise RuntimeError("X post data was not found on the page")
+            short_urls = await page.evaluate(
+                _js("getCardShortUrls"), target_args
+            )
+            for short_url in short_urls:
+                resolved = await asyncio.to_thread(_resolve_tco_url, short_url)
+                if not resolved:
+                    continue
+                if not post["caption"]:
+                    post["caption"] = resolved
+                elif resolved not in post["caption"]:
+                    post["caption"] = f'{post["caption"]}\n{resolved}'
+            return post
+        except PlaywrightError as exc:
+            raise RuntimeError(f"Could not fetch X page: {exc}") from exc
+        finally:
+            page.remove_listener("response", record_playlist)
+
+    async def fetch(self, url: str) -> Post:
+        _parse_post_url(url)
 
         saved_state = self.session.load(self.platform)
         if saved_state is None:
@@ -262,59 +320,9 @@ class X(BasePlatform):
                 if not await self.is_logged_in(context):
                     raise RuntimeError("X session expired; log in again")
                 page = await context.new_page()
-                recorded_urls: list[str] = []
-
-                def record_playlist(resp):
-                    if _is_playlist_response(resp) and resp.url not in recorded_urls:
-                        recorded_urls.append(resp.url)
-
-                page.on("response", record_playlist)
                 try:
-                    response = await page.goto(url, wait_until="domcontentloaded")
-                    if response is not None and not response.ok:
-                        raise RuntimeError(f"X returned HTTP {response.status}")
-                    if "/i/flow/login" in page.url or "/login" in page.url:
-                        raise RuntimeError("X session expired; log in again")
-
-                    target_args = {"username": username, "postId": post_id}
-                    try:
-                        await page.wait_for_function(
-                            _js("waitForTarget"),
-                            arg=target_args,
-                            timeout=10_000,
-                        )
-                    except PlaywrightTimeoutError as exc:
-                        raise RuntimeError(
-                            "X post data was not found on the page"
-                        ) from exc
-
-                    players = await page.evaluate(_js("getPlayers"), target_args)
-                    if players is None:
-                        raise RuntimeError("X post data was not found on the page")
-
-                    video_urls = await self._capture_video_urls(
-                        page, username, post_id, players, recorded_urls
-                    )
-                    post = await page.evaluate(
-                        _js("extractPost"),
-                        {**target_args, "videoUrls": video_urls},
-                    )
-                    if not post:
-                        raise RuntimeError("X post data was not found on the page")
-                    short_urls = await page.evaluate(
-                        _js("getCardShortUrls"), target_args
-                    )
-                    for short_url in short_urls:
-                        resolved = await asyncio.to_thread(_resolve_tco_url, short_url)
-                        if not resolved:
-                            continue
-                        if not post["caption"]:
-                            post["caption"] = resolved
-                        elif resolved not in post["caption"]:
-                            post["caption"] = f'{post["caption"]}\n{resolved}'
-                    return post
+                    return await self.fetch_with_page(page, url)
                 finally:
-                    page.remove_listener("response", record_playlist)
                     await page.close()
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch X page: {exc}") from exc

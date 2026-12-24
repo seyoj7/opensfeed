@@ -92,8 +92,33 @@ class Instagram(BasePlatform):
             if own_page:
                 await page.close()
 
-    async def fetch(self, url: str) -> Post:
+    async def fetch_with_page(self, page, url: str) -> Post:
         shortcode = _parse_post_url(url)
+        try:
+            response = await page.goto(url, wait_until="domcontentloaded")
+            if response is not None and not response.ok:
+                raise RuntimeError(f"Instagram returned HTTP {response.status}")
+            if "/accounts/login" in page.url:
+                raise RuntimeError("Instagram session expired; log in again")
+            if "/reels/" not in page.url:
+                try:
+                    await page.locator("article").first.wait_for(
+                        state="attached", timeout=10_000
+                    )
+                except PlaywrightTimeoutError:
+                    pass
+
+            post = await page.evaluate(_js("extractPost"), shortcode)
+            if not post or not any(post.values()):
+                raise RuntimeError(
+                    "Instagram post data was not found on the page"
+                )
+            return post
+        except PlaywrightError as exc:
+            raise RuntimeError(f"Could not fetch Instagram page: {exc}") from exc
+
+    async def fetch(self, url: str) -> Post:
+        _parse_post_url(url)
 
         saved_state = self.session.load(self.platform)
         if saved_state is None:
@@ -105,25 +130,7 @@ class Instagram(BasePlatform):
                     raise RuntimeError("Instagram session expired; log in again")
                 page = await context.new_page()
                 try:
-                    response = await page.goto(url, wait_until="domcontentloaded")
-                    if response is not None and not response.ok:
-                        raise RuntimeError(f"Instagram returned HTTP {response.status}")
-                    if "/accounts/login" in page.url:
-                        raise RuntimeError("Instagram session expired; log in again")
-                    if "/reels/" not in page.url:
-                        try:
-                            await page.locator("article").first.wait_for(
-                                state="attached", timeout=10_000
-                            )
-                        except PlaywrightTimeoutError:
-                            pass
-
-                    post = await page.evaluate(_js("extractPost"), shortcode)
-                    if not post or not any(post.values()):
-                        raise RuntimeError(
-                            "Instagram post data was not found on the page"
-                        )
-                    return post
+                    return await self.fetch_with_page(page, url)
                 finally:
                     await page.close()
         except PlaywrightError as exc:
