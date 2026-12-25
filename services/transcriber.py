@@ -163,6 +163,12 @@ def transcribe_audio(audio: bytes) -> TranscriptionResult:
             if not isinstance(seg, dict):
                 continue
             seg_dict = cast(dict[str, object], seg)
+            no_speech_prob = seg_dict.get("no_speech_prob")
+            if (
+                no_speech_prob is not None
+                and float(cast(float | int | str, no_speech_prob)) > 0.6
+            ):
+                continue
             seg_text = seg_dict.get("text")
             seg_start = seg_dict.get("start")
             seg_end = seg_dict.get("end")
