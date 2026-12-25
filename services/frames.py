@@ -2,7 +2,26 @@ import subprocess
 from pathlib import Path
 
 from config import DEBUG_SAVE_FRAMES, FRAMES_DIR
-from services.downloader import _ffmpeg
+from services.downloader import _ffmpeg, _video_duration
+
+MAX_FRAME_DIMENSION = 768
+SCALE_FILTER = (
+    f"scale=w='if(gte(iw,ih),min(iw,{MAX_FRAME_DIMENSION}),-2)':"
+    f"h='if(gte(iw,ih),-2,min(ih,{MAX_FRAME_DIMENSION}))':out_range=pc,"
+    "format=yuvj420p"
+)
+
+
+def frame_count_for_duration(duration):
+    if duration < 15:
+        return 3
+    if duration <= 30:
+        return 4
+    if duration <= 60:
+        return 5
+    if duration <= 120:
+        return 6
+    return 8
 
 
 def extract_frames(video_path):
@@ -16,52 +35,60 @@ def extract_frames(video_path):
     if DEBUG_SAVE_FRAMES:
         frame_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        result = subprocess.run(
-            [
-                str(_ffmpeg()),
-                "-nostdin",
-                "-loglevel",
-                "error",
-                "-i",
-                str(video),
-                "-an",
-                "-vf",
-                "fps=1",
-                "-c:v",
-                "mjpeg",
-                "-f",
-                "image2pipe",
-                "pipe:1",
-            ],
-            check=True,
-            capture_output=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        detail = (
-            (exc.stderr or b"").decode("utf-8", errors="replace").strip()
-            if isinstance(exc, subprocess.CalledProcessError)
-            else str(exc)
-        )
-        raise RuntimeError(f"Could not extract frames from {video}: {detail}") from exc
+    duration = _video_duration(video)
+    count = frame_count_for_duration(duration)
+    timestamps = [round(duration * i / count, 2) for i in range(count)]
 
-    data = result.stdout
-    if not data:
-        raise RuntimeError(
-            f"Could not extract frames from {video}: FFmpeg produced no frames"
-        )
+    frames = []
+    for index, timestamp in enumerate(timestamps, 1):
+        try:
+            result = subprocess.run(
+                [
+                    str(_ffmpeg()),
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    f"{timestamp:.2f}",
+                    "-i",
+                    str(video),
+                    "-an",
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    SCALE_FILTER,
+                    "-q:v",
+                    "4",
+                    "-c:v",
+                    "mjpeg",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ],
+                check=True,
+                capture_output=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = (
+                (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+                if isinstance(exc, subprocess.CalledProcessError)
+                else str(exc)
+            )
+            raise RuntimeError(
+                f"Could not extract frame at {timestamp:.2f}s from {video}: {detail}"
+            ) from exc
 
-    start = 0
-    index = 1
-    while start < len(data):
-        if data[start : start + 2] != b"\xff\xd8":
-            raise RuntimeError(f"Could not parse frames from {video}")
-        end = data.find(b"\xff\xd9", start + 2)
+        data = result.stdout
+        if not data or not data.startswith(b"\xff\xd8"):
+            raise RuntimeError(
+                f"Could not extract frame at {timestamp:.2f}s from {video}: "
+                "FFmpeg produced no valid JPEG"
+            )
+        end = data.rfind(b"\xff\xd9")
         if end == -1:
-            raise RuntimeError(f"Could not parse frames from {video}")
-        frame = data[start : end + 2]
+            raise RuntimeError(f"Could not parse frame at {timestamp:.2f}s from {video}")
+        frame = data[: end + 2]
         if DEBUG_SAVE_FRAMES:
             (frame_dir / f"frame_{index:06d}.jpg").write_bytes(frame)
-        yield frame
-        start = end + 2
-        index += 1
+        frames.append({"timestamp": timestamp, "data": frame})
+    return frames

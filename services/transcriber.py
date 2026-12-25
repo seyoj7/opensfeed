@@ -9,13 +9,54 @@ from config import BASE_DIR
 
 
 def transcribe_video(video_path):
-    return transcribe_audio(extract_audio(video_path))
+    audio = extract_audio(video_path)
+    if audio is None:
+        return None
+    return transcribe_audio(audio)
+
+
+def _has_audio_stream(video):
+    ffprobe = BASE_DIR / "bin" / "ffprobe.exe"
+    if not ffprobe.is_file():
+        ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("FFprobe is not available")
+
+    try:
+        result = subprocess.run(
+            [
+                str(ffprobe),
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=index",
+                "-of",
+                "csv=p=0",
+                str(video),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = (
+            (exc.stderr or "").strip()
+            if isinstance(exc, subprocess.CalledProcessError)
+            else str(exc)
+        )
+        raise RuntimeError(f"Could not inspect audio streams in {video}: {detail}") from exc
+    return bool(result.stdout.strip())
 
 
 def extract_audio(video_path):
     video = Path(video_path)
     if not video.is_file():
         raise FileNotFoundError(f"Video not found: {video}")
+    if not _has_audio_stream(video):
+        return None
 
     ffmpeg = BASE_DIR / "bin" / "ffmpeg.exe"
     if not ffmpeg.is_file():
@@ -78,6 +119,7 @@ def transcribe_audio(audio):
                 file=("audio.mp3", audio, "audio/mpeg"),
                 model="whisper-large-v3",
                 response_format="verbose_json",
+                timestamp_granularities=["segment"],
             )
     except RateLimitError as exc:
         raise RuntimeError(
@@ -99,7 +141,22 @@ def transcribe_audio(audio):
         result.get("language"), str
     ):
         raise RuntimeError("Groq transcription did not include text and language")
+    segments = [
+        {
+            "start": round(float(seg["start"]), 2),
+            "end": round(float(seg["end"]), 2),
+            "text": seg["text"].strip(),
+        }
+        for seg in (result.get("segments") or [])
+        if isinstance(seg, dict)
+        and isinstance(seg.get("text"), str)
+        and seg.get("start") is not None
+        and seg.get("end") is not None
+    ]
+    if not segments and result["text"].strip():
+        segments = [{"text": result["text"].strip()}]
     return {
         "language": result["language"],
         "transcription": result["text"],
+        "segments": segments,
     }

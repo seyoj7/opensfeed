@@ -1,8 +1,11 @@
 import asyncio
+import base64
+import json
 import logging
 import sys
 from typing import Literal
 
+from mcp import types
 from mcp.server.fastmcp import FastMCP
 from playwright.async_api import BrowserContext, Page
 
@@ -10,7 +13,7 @@ from platforms.instagram import Instagram
 from platforms.x import X
 from services.auth import SessionManager
 from services.browser import BrowserManager
-from services.post_processor import process_post
+from services.post_processor import process_post_with_frames
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 logging.getLogger("mcp").setLevel(logging.WARNING)
@@ -97,8 +100,30 @@ async def shutdown() -> None:
             browser_manager = None
 
 
+def _build_tool_result(result: dict, frames_by_video: list[list[dict]]) -> list:
+    content: list = [
+        types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
+    ]
+    for video_index, video_frames in enumerate(frames_by_video, 1):
+        for frame in video_frames:
+            content.append(
+                types.TextContent(
+                    type="text",
+                    text=f"Video {video_index} frame at {frame['timestamp']:.2f}s",
+                )
+            )
+            content.append(
+                types.ImageContent(
+                    type="image",
+                    data=base64.b64encode(frame["data"]).decode("ascii"),
+                    mimeType="image/jpeg",
+                )
+            )
+    return content
+
+
 @mcp.tool()
-async def fetch_post(platform: Literal["instagram", "x"], url: str) -> dict:
+async def fetch_post(platform: Literal["instagram", "x"], url: str) -> list:
     """Fetch an Instagram post or Reel, or an X post, by its URL."""
 
     logger.info("fetch_post request: platform=%s url=%s", platform, url)
@@ -114,14 +139,14 @@ async def fetch_post(platform: Literal["instagram", "x"], url: str) -> dict:
     try:
         async with tab_locks[platform]:
             post = await client.fetch_with_page(page, url)
-        result = await process_post(platform, url, post)
+        result, frames_by_video = await process_post_with_frames(platform, url, post)
     except Exception:
         logger.exception("fetch_post failed: platform=%s url=%s", platform, url)
         raise
     finally:
         await client.close()
     logger.info("fetch_post succeeded: platform=%s url=%s", platform, url)
-    return result
+    return _build_tool_result(result, frames_by_video)
 
 
 async def main() -> None:

@@ -12,7 +12,13 @@ async def process_post(platform, url, post):
     return await asyncio.to_thread(_process_post, platform, url, post)
 
 
-def _process_post(platform, url, post):
+async def process_post_with_frames(platform, url, post):
+    frames_by_video = []
+    record = await asyncio.to_thread(_process_post, platform, url, post, frames_by_video)
+    return record, frames_by_video
+
+
+def _process_post(platform, url, post, frames_by_video=None):
     post_id = urlsplit(url).path.strip("/").split("/")[-1]
     db = Posts()
     try:
@@ -35,22 +41,37 @@ def _process_post(platform, url, post):
         for index, video_path in enumerate(video_paths):
             if video_path is None:
                 transcriptions.append(None)
+                if frames_by_video is not None:
+                    frames_by_video.append([])
                 continue
+            extracted_frames = []
             try:
-                for _ in extract_frames(video_path):
-                    pass
+                extracted_frames = list(extract_frames(video_path))
             except (OSError, RuntimeError) as exc:
                 logging.warning("Could not extract frames from %s: %s", video_path, exc)
+            if frames_by_video is not None:
+                frames_by_video.append(extracted_frames)
             transcription = db.get_transcription(platform, post_id, index)
             if transcription is None:
                 result = transcribe_video(video_path)
-                transcription = db.save_transcription(platform, post_id, index, result)
-            transcriptions.append(
-                {
-                    "language": transcription["language"],
-                    "transcription": transcription["transcription"],
-                }
-            )
+                if result is None:
+                    transcriptions.append(None)
+                    continue
+                db.save_transcription(platform, post_id, index, result)
+                transcriptions.append(
+                    {
+                        "language": result["language"],
+                        "segments": result["segments"],
+                    }
+                )
+            else:
+                text = transcription["transcription"].strip()
+                transcriptions.append(
+                    {
+                        "language": transcription["language"],
+                        "segments": [{"text": text}] if text else [],
+                    }
+                )
     finally:
         db.close()
     record["local_image_paths"] = image_paths

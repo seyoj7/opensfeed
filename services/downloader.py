@@ -114,13 +114,9 @@ def download_videos(urls, platform, post_id, existing_paths=()):
                 paths.append(None)
                 continue
             if duration > MAX_VIDEO_DURATION_SECONDS:
-                logging.warning(
-                    "Skipping video %s: duration exceeds %s seconds",
-                    index,
-                    MAX_VIDEO_DURATION_SECONDS,
+                raise ValueError(
+                    f"Videos more than {MAX_VIDEO_DURATION_SECONDS // 60} minutes are not allowed"
                 )
-                paths.append(None)
-                continue
             if existing:
                 paths.append(existing)
                 continue
