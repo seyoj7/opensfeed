@@ -104,8 +104,11 @@ async def shutdown() -> None:
 def _build_tool_result(
     result: dict[str, Any], frames_by_video: list[list[Frame]]
 ) -> list[types.TextContent | types.ImageContent]:
+    payload = result.copy()
+    payload.pop("local_video_paths", None)
+    payload.pop("local_image_paths", None)
     content: list[types.TextContent | types.ImageContent] = [
-        types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
+        types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))
     ]
     for video_index, video_frames in enumerate(frames_by_video, 1):
         for frame in video_frames:
@@ -125,7 +128,7 @@ def _build_tool_result(
     return content
 
 
-@mcp.tool()
+@mcp.tool(structured_output=False)
 async def fetch_post(
     platform: Literal["instagram", "x"], url: str
 ) -> list[types.TextContent | types.ImageContent]:
