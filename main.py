@@ -2,6 +2,11 @@ import json
 import asyncio
 import argparse
 import sys
+import config
+
+config.HEADLESS = False
+config.DEBUG_SAVE_FRAMES = True
+
 from platforms.base import BasePlatform
 from platforms.instagram import Instagram
 from platforms.x import X
@@ -11,7 +16,7 @@ from services.post_processor import process_post
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("platform", choices=["ig", "x"])
-    parser.add_argument("url", nargs="?", help="Instagram post/Reel or X post URL")
+    parser.add_argument("target", help="'login' or an Instagram post/Reel or X post URL")
     args = parser.parse_args()
 
     platforms: dict[str, tuple[str, type[BasePlatform]]] = {
@@ -22,15 +27,15 @@ async def main() -> None:
     platform = platform_cls()
 
     try:
-        if args.url:
-            post = await platform.fetch(args.url)
-            record = await process_post(platform_name, args.url, post)
+        if args.target == "login":
+            await platform.login()
+        else:
+            post = await platform.fetch(args.target)
+            record = await process_post(platform_name, args.target, post)
             reconfigure = getattr(sys.stdout, "reconfigure", None)
             if callable(reconfigure):
                 reconfigure(encoding="utf-8")
             print(json.dumps(record, indent=4, ensure_ascii=False))
-        else:
-            await platform.login()
     finally:
         await platform.close()
 

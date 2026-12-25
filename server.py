@@ -28,8 +28,8 @@ PLATFORMS: dict[str, type[Instagram | X]] = {
 }
 
 STARTUP_PLATFORMS = {
-    "instagram": ("https://www.instagram.com/", "python main.py ig"),
-    "x": ("https://x.com/home", "python main.py x"),
+    "instagram": ("https://www.instagram.com/", "python main.py ig login"),
+    "x": ("https://x.com/home", "python main.py x login"),
 }
 
 browser_manager: BrowserManager | None = None
