@@ -69,17 +69,20 @@ def _video_duration(source):
     if not ffprobe:
         raise RuntimeError("FFprobe is not available")
 
-    result = subprocess.run(
+    command = [str(ffprobe), "-v", "error"]
+    if not Path(source).is_file():
+        command.extend(["-protocol_whitelist", "https,tls,tcp,crypto"])
+    command.extend(
         [
-            str(ffprobe),
-            "-v",
-            "error",
             "-show_entries",
             "format=duration",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
             str(source),
-        ],
+        ]
+    )
+    result = subprocess.run(
+        command,
         check=True,
         capture_output=True,
         text=True,
@@ -129,6 +132,8 @@ def download_videos(urls, platform, post_id, existing_paths=()):
                                 "-nostdin",
                                 "-loglevel",
                                 "error",
+                                "-protocol_whitelist",
+                                "https,tls,tcp,crypto",
                                 "-i",
                                 url,
                                 "-c",
