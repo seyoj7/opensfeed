@@ -1,16 +1,19 @@
 import asyncio
 import re
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO, TypedDict, cast
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.error import HTTPError, URLError
+from playwright.async_api import BrowserContext, Page, Response, StorageState
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from platforms.base import BasePlatform, Post
 from services.browser import BrowserManager
 from services.auth import SessionManager
-
 
 _M3U8_RE = re.compile(r"/pl/[^/]+\.m3u8(?:\?|$)")
 _VIDEO_ID_RE = re.compile(
@@ -30,7 +33,13 @@ def _video_id_from_url(url: str | None) -> str | None:
     return match.group(1) if match else None
 
 
-def _is_playlist_response(resp) -> bool:
+class _Player(TypedDict):
+    index: int
+    src: str | None
+    poster: str | None
+
+
+def _is_playlist_response(resp: Response) -> bool:
     return (
         resp.ok
         and resp.url.startswith("https://video.twimg.com/")
@@ -57,7 +66,15 @@ _INTERNAL_HOSTS = ("x.com", "www.x.com", "twitter.com", "www.twitter.com", "t.co
 
 
 class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
         return None
 
 
@@ -111,7 +128,9 @@ class X(BasePlatform):
         self.platform = "x"
 
     @asynccontextmanager
-    async def _context(self, saved_state):
+    async def _context(
+        self, saved_state: StorageState | None
+    ) -> AsyncGenerator[BrowserContext]:
         context = await self.browser.new_context(saved_state)
         try:
             yield context
@@ -150,15 +169,18 @@ class X(BasePlatform):
             await self.session.save(self.platform, context)
             print("Session saved")
 
-    async def is_logged_in(self, context, page=None):
+    async def is_logged_in(
+        self, context: BrowserContext, page: Page | None = None
+    ) -> bool:
         cookies = await context.cookies("https://x.com/")
         if not any(
-            cookie["name"] == "auth_token" and cookie["value"] for cookie in cookies
+            cookie.get("name") == "auth_token" and cookie.get("value")
+            for cookie in cookies
         ):
             return False
 
         own_page = page is None
-        if own_page:
+        if page is None:
             page = await context.new_page()
         try:
             if own_page:
@@ -178,7 +200,7 @@ class X(BasePlatform):
 
     async def _click_for_playlist(
         self,
-        page,
+        page: Page,
         username: str,
         post_id: str,
         index: int,
@@ -202,7 +224,7 @@ class X(BasePlatform):
 
             seen_before_click = set(recorded_urls)
 
-            def matches_player(resp) -> bool:
+            def matches_player(resp: Response) -> bool:
                 if not _is_playlist_response(resp) or resp.url in assigned_urls:
                     return False
                 if poster_id is not None:
@@ -222,10 +244,10 @@ class X(BasePlatform):
 
     async def _capture_video_urls(
         self,
-        page,
+        page: Page,
         username: str,
         post_id: str,
-        players: list[dict],
+        players: list[_Player],
         recorded_urls: list[str],
     ) -> list[str | None]:
         video_urls: list[str | None] = []
@@ -250,11 +272,11 @@ class X(BasePlatform):
             video_urls.append(url)
         return video_urls
 
-    async def fetch_with_page(self, page, url: str) -> Post:
+    async def fetch_with_page(self, page: Page, url: str) -> Post:
         username, post_id = _parse_post_url(url)
         recorded_urls: list[str] = []
 
-        def record_playlist(resp):
+        def record_playlist(resp: Response) -> None:
             if _is_playlist_response(resp) and resp.url not in recorded_urls:
                 recorded_urls.append(resp.url)
 
@@ -274,25 +296,30 @@ class X(BasePlatform):
                     timeout=10_000,
                 )
             except PlaywrightTimeoutError as exc:
-                raise RuntimeError(
-                    "X post data was not found on the page"
-                ) from exc
+                raise RuntimeError("X post data was not found on the page") from exc
 
-            players = await page.evaluate(_js("getPlayers"), target_args)
+            players = cast(
+                list[_Player] | None,
+                await page.evaluate(_js("getPlayers"), target_args),
+            )
             if players is None:
                 raise RuntimeError("X post data was not found on the page")
 
             video_urls = await self._capture_video_urls(
                 page, username, post_id, players, recorded_urls
             )
-            post = await page.evaluate(
-                _js("extractPost"),
-                {**target_args, "videoUrls": video_urls},
+            post = cast(
+                Post | None,
+                await page.evaluate(
+                    _js("extractPost"),
+                    {**target_args, "videoUrls": video_urls},
+                ),
             )
             if not post:
                 raise RuntimeError("X post data was not found on the page")
-            short_urls = await page.evaluate(
-                _js("getCardShortUrls"), target_args
+            short_urls = cast(
+                list[str],
+                await page.evaluate(_js("getCardShortUrls"), target_args),
             )
             for short_url in short_urls:
                 resolved = await asyncio.to_thread(_resolve_tco_url, short_url)

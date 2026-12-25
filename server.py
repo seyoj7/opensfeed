@@ -3,16 +3,17 @@ import base64
 import json
 import logging
 import sys
-from typing import Literal
+from typing import Any, Literal
 
 from mcp import types
 from mcp.server.fastmcp import FastMCP
-from playwright.async_api import BrowserContext, Page
+from playwright.async_api import BrowserContext, Page, StorageState
 
 from platforms.instagram import Instagram
 from platforms.x import X
 from services.auth import SessionManager
 from services.browser import BrowserManager
+from services.frames import Frame
 from services.post_processor import process_post_with_frames
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -21,7 +22,7 @@ logger = logging.getLogger("opensfeed")
 
 mcp = FastMCP("opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp")
 
-PLATFORMS = {
+PLATFORMS: dict[str, type[Instagram | X]] = {
     "instagram": Instagram,
     "x": X,
 }
@@ -44,7 +45,7 @@ async def startup() -> None:
 
     sessions = SessionManager()
     try:
-        states = {}
+        states: dict[str, StorageState] = {}
         for platform, (_, login_cmd) in STARTUP_PLATFORMS.items():
             state = sessions.load(platform)
             if state is None:
@@ -63,7 +64,7 @@ async def startup() -> None:
         await browser_manager.start()
         return
 
-    storage_state = {
+    storage_state: StorageState = {
         "cookies": [c for state in states.values() for c in state.get("cookies", [])],
         "origins": [o for state in states.values() for o in state.get("origins", [])],
     }
@@ -100,8 +101,10 @@ async def shutdown() -> None:
             browser_manager = None
 
 
-def _build_tool_result(result: dict, frames_by_video: list[list[dict]]) -> list:
-    content: list = [
+def _build_tool_result(
+    result: dict[str, Any], frames_by_video: list[list[Frame]]
+) -> list[types.TextContent | types.ImageContent]:
+    content: list[types.TextContent | types.ImageContent] = [
         types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
     ]
     for video_index, video_frames in enumerate(frames_by_video, 1):
@@ -123,7 +126,9 @@ def _build_tool_result(result: dict, frames_by_video: list[list[dict]]) -> list:
 
 
 @mcp.tool()
-async def fetch_post(platform: Literal["instagram", "x"], url: str) -> list:
+async def fetch_post(
+    platform: Literal["instagram", "x"], url: str
+) -> list[types.TextContent | types.ImageContent]:
     """Fetch an Instagram post or Reel, or an X post, by its URL."""
 
     logger.info("fetch_post request: platform=%s url=%s", platform, url)
@@ -152,7 +157,9 @@ async def fetch_post(platform: Literal["instagram", "x"], url: str) -> list:
 async def main() -> None:
     try:
         await startup()
-        print("Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr)
+        print(
+            "Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr
+        )
         await mcp.run_streamable_http_async()
     finally:
         await shutdown()

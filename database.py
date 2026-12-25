@@ -1,14 +1,22 @@
 import json
 import sqlite3
+from typing import Any, TypedDict, cast
 from config import DATABASE_PATH
+from platforms.base import Post
+from services.transcriber import TranscriptionResult
 
 
-def _connect():
+class StoredTranscription(TypedDict):
+    language: str
+    transcription: str
+
+
+def _connect() -> sqlite3.Connection:
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     return sqlite3.connect(DATABASE_PATH, timeout=300)
 
 
-def initialize_database(connection):
+def initialize_database(connection: sqlite3.Connection) -> None:
     with connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -51,20 +59,34 @@ class Posts:
         self.connection = _connect()
         initialize_database(self.connection)
 
-    def get_media_paths(self, platform, post_id):
+    def get_media_paths(
+        self, platform: str, post_id: str
+    ) -> tuple[list[str | None], list[str]]:
         row = self.connection.execute(
             """SELECT local_video_paths, local_image_paths FROM posts
                WHERE platform = ? AND post_id = ?""",
             (platform, post_id),
         ).fetchone()
-        return tuple(map(json.loads, row)) if row else ([], [])
+        if not row:
+            return ([], [])
+        return (
+            cast(list[str | None], json.loads(row[0])),
+            cast(list[str], json.loads(row[1])),
+        )
 
-    def save(self, platform, post_id, post, video_paths, image_paths):
+    def save(
+        self,
+        platform: str,
+        post_id: str,
+        post: Post,
+        video_paths: list[str | None],
+        image_paths: list[str],
+    ) -> dict[str, Any]:
         existing = self.connection.execute(
             "SELECT transcriptions FROM posts WHERE platform = ? AND post_id = ?",
             (platform, post_id),
         ).fetchone()
-        record = {
+        record: dict[str, Any] = {
             "platform": platform,
             "post_id": post_id,
             **post,
@@ -92,10 +114,12 @@ class Posts:
         self.connection.commit()
         return record
 
-    def close(self):
+    def close(self) -> None:
         self.connection.close()
 
-    def get_transcription(self, platform, post_id, video_index):
+    def get_transcription(
+        self, platform: str, post_id: str, video_index: int
+    ) -> StoredTranscription | None:
         row = self.connection.execute(
             """SELECT transcriptions FROM posts
                WHERE platform = ? AND post_id = ?""",
@@ -103,12 +127,18 @@ class Posts:
         ).fetchone()
         if row is None:
             return None
-        transcriptions = json.loads(row[0])
+        transcriptions = cast(list[StoredTranscription | None], json.loads(row[0]))
         if video_index >= len(transcriptions) or transcriptions[video_index] is None:
             return None
         return transcriptions[video_index]
 
-    def save_transcription(self, platform, post_id, video_index, result):
+    def save_transcription(
+        self,
+        platform: str,
+        post_id: str,
+        video_index: int,
+        result: TranscriptionResult,
+    ) -> TranscriptionResult:
         row = self.connection.execute(
             """SELECT transcriptions FROM posts
                WHERE platform = ? AND post_id = ?""",

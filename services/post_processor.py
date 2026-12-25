@@ -1,24 +1,35 @@
 import asyncio
 import logging
+from typing import Any
 from urllib.parse import urlsplit
 
 from database import Posts
+from platforms.base import Post
 from services.downloader import download_images, download_videos
-from services.frames import extract_frames
+from services.frames import Frame, extract_frames
 from services.transcriber import transcribe_video
 
 
-async def process_post(platform, url, post):
+async def process_post(platform: str, url: str, post: Post) -> dict[str, Any]:
     return await asyncio.to_thread(_process_post, platform, url, post)
 
 
-async def process_post_with_frames(platform, url, post):
-    frames_by_video = []
-    record = await asyncio.to_thread(_process_post, platform, url, post, frames_by_video)
+async def process_post_with_frames(
+    platform: str, url: str, post: Post
+) -> tuple[dict[str, Any], list[list[Frame]]]:
+    frames_by_video: list[list[Frame]] = []
+    record = await asyncio.to_thread(
+        _process_post, platform, url, post, frames_by_video
+    )
     return record, frames_by_video
 
 
-def _process_post(platform, url, post, frames_by_video=None):
+def _process_post(
+    platform: str,
+    url: str,
+    post: Post,
+    frames_by_video: list[list[Frame]] | None = None,
+) -> dict[str, Any]:
     post_id = urlsplit(url).path.strip("/").split("/")[-1]
     db = Posts()
     try:
@@ -37,14 +48,14 @@ def _process_post(platform, url, post, frames_by_video=None):
             post["image_urls"], platform, post_id, existing_images
         )
         record = db.save(platform, post_id, post, video_paths, image_paths)
-        transcriptions = []
+        transcriptions: list[dict[str, Any] | None] = []
         for index, video_path in enumerate(video_paths):
             if video_path is None:
                 transcriptions.append(None)
                 if frames_by_video is not None:
                     frames_by_video.append([])
                 continue
-            extracted_frames = []
+            extracted_frames: list[Frame] = []
             try:
                 extracted_frames = list(extract_frames(video_path))
             except (OSError, RuntimeError) as exc:

@@ -3,16 +3,17 @@ import math
 import re
 import shutil
 import subprocess
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from config import IMAGE_DIR, MAX_VIDEO_DURATION_SECONDS, VIDEO_DIR
 
 
-def _filename(platform, post_id, index):
+def _filename(platform: str, post_id: str, index: int) -> str:
     if platform not in ("instagram", "x") or not re.fullmatch(
         r"[A-Za-z0-9_-]+", post_id
     ):
@@ -20,11 +21,11 @@ def _filename(platform, post_id, index):
     return f"{platform}_{post_id}_{index}"
 
 
-def _exists(path):
+def _exists(path: Path) -> bool:
     return path.is_file() and path.stat().st_size > 0
 
 
-def _validate_url(url, index, kind):
+def _validate_url(url: str, index: int, kind: str) -> SplitResult:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError(f"{kind} {index} does not have a valid HTTPS URL")
@@ -33,16 +34,22 @@ def _validate_url(url, index, kind):
     return parsed
 
 
-def _existing_file(existing_paths, index, candidates):
-    if index <= len(existing_paths) and existing_paths[index - 1]:
-        saved = Path(existing_paths[index - 1])
-        if _exists(saved):
-            return saved
+def _existing_file(
+    existing_paths: Sequence[str | None],
+    index: int,
+    candidates: Iterable[Path],
+) -> Path | None:
+    if index <= len(existing_paths):
+        existing_path = existing_paths[index - 1]
+        if existing_path:
+            saved = Path(existing_path)
+            if _exists(saved):
+                return saved
     return next((path for path in candidates if _exists(path)), None)
 
 
 @contextmanager
-def _temporary_file(path):
+def _temporary_file(path: Path) -> Generator[Path]:
     temporary = path.with_name(f"{path.stem}.{uuid4().hex}.part{path.suffix}")
     try:
         yield temporary
@@ -51,7 +58,7 @@ def _temporary_file(path):
         temporary.unlink(missing_ok=True)
 
 
-def _ffmpeg():
+def ffmpeg() -> Path | str:
     ffmpeg = Path(__file__).resolve().parent.parent / "bin" / "ffmpeg.exe"
     if not ffmpeg.is_file():
         ffmpeg = shutil.which("ffmpeg")
@@ -62,7 +69,7 @@ def _ffmpeg():
     return ffmpeg
 
 
-def _video_duration(source):
+def video_duration(source: Path | str) -> float:
     ffprobe = Path(__file__).resolve().parent.parent / "bin" / "ffprobe.exe"
     if not ffprobe.is_file():
         ffprobe = shutil.which("ffprobe")
@@ -94,13 +101,18 @@ def _video_duration(source):
     return duration
 
 
-def download_videos(urls, platform, post_id, existing_paths=()):
+def download_videos(
+    urls: Sequence[str | None],
+    platform: str,
+    post_id: str,
+    existing_paths: Sequence[str | None] = (),
+) -> list[str | None]:
     if not urls:
         return []
 
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
-    paths = []
-    created_paths = []
+    paths: list[Path | None] = []
+    created_paths: list[Path] = []
     try:
         for index, url in enumerate(urls, 1):
             if url is None:
@@ -111,9 +123,11 @@ def download_videos(urls, platform, post_id, existing_paths=()):
             path = VIDEO_DIR / f"{name}.mp4"
             existing = _existing_file(existing_paths, index, (path,))
             try:
-                duration = _video_duration(existing or url)
+                duration = video_duration(existing or url)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-                logging.warning("Skipping video %s: FFprobe could not determine its duration", index)
+                logging.warning(
+                    "Skipping video %s: FFprobe could not determine its duration", index
+                )
                 paths.append(None)
                 continue
             if duration > MAX_VIDEO_DURATION_SECONDS:
@@ -128,7 +142,7 @@ def download_videos(urls, platform, post_id, existing_paths=()):
                     if parsed.path.lower().endswith(".m3u8"):
                         subprocess.run(
                             [
-                                str(_ffmpeg()),
+                                str(ffmpeg()),
                                 "-nostdin",
                                 "-loglevel",
                                 "error",
@@ -160,7 +174,12 @@ def download_videos(urls, platform, post_id, existing_paths=()):
     return [str(path) if path else None for path in paths]
 
 
-def download_images(urls, platform, post_id, existing_paths=()):
+def download_images(
+    urls: Sequence[str],
+    platform: str,
+    post_id: str,
+    existing_paths: Sequence[str | None] = (),
+) -> list[str]:
     if not urls:
         return []
 
@@ -172,8 +191,8 @@ def download_images(urls, platform, post_id, existing_paths=()):
         "image/gif": ".gif",
         "image/avif": ".avif",
     }
-    paths = []
-    created_paths = []
+    paths: list[Path] = []
+    created_paths: list[Path] = []
     try:
         for index, url in enumerate(urls, 1):
             name = _filename(platform, post_id, index)

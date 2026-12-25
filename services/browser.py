@@ -1,5 +1,5 @@
 from camoufox.async_api import AsyncCamoufox
-from playwright.async_api import Browser
+from playwright.async_api import Browser, BrowserContext, StorageState
 from typing import cast
 from config import HEADLESS, BROWSER_TIMEOUT
 
@@ -18,7 +18,9 @@ class BrowserManager:
             self.browser = cast(Browser, await self.camoufox.__aenter__())
         return self.browser
 
-    async def new_context(self, storage_state=None):
+    async def new_context(
+        self, storage_state: StorageState | None = None
+    ) -> BrowserContext:
         browser = await self.start()
 
         context = await browser.new_context(storage_state=storage_state)

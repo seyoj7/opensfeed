@@ -2,20 +2,33 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 from dotenv import load_dotenv
 from groq import APIConnectionError, APIError, APIStatusError, Groq, RateLimitError
 
 from config import BASE_DIR
 
 
-def transcribe_video(video_path):
+class TranscriptSegment(TypedDict):
+    start: NotRequired[float]
+    end: NotRequired[float]
+    text: str
+
+
+class TranscriptionResult(TypedDict):
+    language: str
+    transcription: str
+    segments: list[TranscriptSegment]
+
+
+def transcribe_video(video_path: Path | str) -> TranscriptionResult | None:
     audio = extract_audio(video_path)
     if audio is None:
         return None
     return transcribe_audio(audio)
 
 
-def _has_audio_stream(video):
+def _has_audio_stream(video: Path | str) -> bool:
     ffprobe = BASE_DIR / "bin" / "ffprobe.exe"
     if not ffprobe.is_file():
         ffprobe = shutil.which("ffprobe")
@@ -47,11 +60,13 @@ def _has_audio_stream(video):
             if isinstance(exc, subprocess.CalledProcessError)
             else str(exc)
         )
-        raise RuntimeError(f"Could not inspect audio streams in {video}: {detail}") from exc
+        raise RuntimeError(
+            f"Could not inspect audio streams in {video}: {detail}"
+        ) from exc
     return bool(result.stdout.strip())
 
 
-def extract_audio(video_path):
+def extract_audio(video_path: Path | str) -> bytes | None:
     video = Path(video_path)
     if not video.is_file():
         raise FileNotFoundError(f"Video not found: {video}")
@@ -107,7 +122,7 @@ def extract_audio(video_path):
     return result.stdout
 
 
-def transcribe_audio(audio):
+def transcribe_audio(audio: bytes) -> TranscriptionResult:
     load_dotenv(BASE_DIR / ".env")
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -137,26 +152,36 @@ def transcribe_audio(audio):
         raise RuntimeError(f"Groq transcription failed: {exc}") from exc
 
     result = response.to_dict(mode="json")
-    if not isinstance(result.get("text"), str) or not isinstance(
-        result.get("language"), str
-    ):
+    text = result.get("text")
+    language = result.get("language")
+    if not isinstance(text, str) or not isinstance(language, str):
         raise RuntimeError("Groq transcription did not include text and language")
-    segments = [
-        {
-            "start": round(float(seg["start"]), 2),
-            "end": round(float(seg["end"]), 2),
-            "text": seg["text"].strip(),
-        }
-        for seg in (result.get("segments") or [])
-        if isinstance(seg, dict)
-        and isinstance(seg.get("text"), str)
-        and seg.get("start") is not None
-        and seg.get("end") is not None
-    ]
-    if not segments and result["text"].strip():
-        segments = [{"text": result["text"].strip()}]
+    raw_segments = result.get("segments")
+    segments: list[TranscriptSegment] = []
+    if isinstance(raw_segments, list):
+        for seg in cast(list[object], raw_segments):
+            if not isinstance(seg, dict):
+                continue
+            seg_dict = cast(dict[str, object], seg)
+            seg_text = seg_dict.get("text")
+            seg_start = seg_dict.get("start")
+            seg_end = seg_dict.get("end")
+            if (
+                isinstance(seg_text, str)
+                and seg_start is not None
+                and seg_end is not None
+            ):
+                segments.append(
+                    {
+                        "start": round(float(cast(float | int | str, seg_start)), 2),
+                        "end": round(float(cast(float | int | str, seg_end)), 2),
+                        "text": seg_text.strip(),
+                    }
+                )
+    if not segments and text.strip():
+        segments = [{"text": text.strip()}]
     return {
-        "language": result["language"],
-        "transcription": result["text"],
+        "language": language,
+        "transcription": text,
         "segments": segments,
     }

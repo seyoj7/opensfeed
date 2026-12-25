@@ -1,10 +1,18 @@
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 from config import DEBUG_SAVE_FRAMES, FRAMES_DIR
-from services.downloader import _ffmpeg, _video_duration
+from services.downloader import ffmpeg, video_duration
 
 MAX_FRAME_DIMENSION = 768
+
+
+class Frame(TypedDict):
+    timestamp: float
+    data: bytes
+
+
 SCALE_FILTER = (
     f"scale=w='if(gte(iw,ih),min(iw,{MAX_FRAME_DIMENSION}),-2)':"
     f"h='if(gte(iw,ih),-2,min(ih,{MAX_FRAME_DIMENSION}))':out_range=pc,"
@@ -12,7 +20,7 @@ SCALE_FILTER = (
 )
 
 
-def frame_count_for_duration(duration):
+def frame_count_for_duration(duration: float) -> int:
     if duration < 15:
         return 3
     if duration <= 30:
@@ -24,7 +32,7 @@ def frame_count_for_duration(duration):
     return 8
 
 
-def extract_frames(video_path):
+def extract_frames(video_path: Path | str) -> list[Frame]:
     video = Path(video_path)
     if not video.is_file():
         raise FileNotFoundError(f"Video not found: {video}")
@@ -35,16 +43,16 @@ def extract_frames(video_path):
     if DEBUG_SAVE_FRAMES:
         frame_dir.mkdir(parents=True, exist_ok=True)
 
-    duration = _video_duration(video)
+    duration = video_duration(video)
     count = frame_count_for_duration(duration)
     timestamps = [round(duration * i / count, 2) for i in range(count)]
 
-    frames = []
+    frames: list[Frame] = []
     for index, timestamp in enumerate(timestamps, 1):
         try:
             result = subprocess.run(
                 [
-                    str(_ffmpeg()),
+                    str(ffmpeg()),
                     "-nostdin",
                     "-loglevel",
                     "error",
@@ -86,7 +94,9 @@ def extract_frames(video_path):
             )
         end = data.rfind(b"\xff\xd9")
         if end == -1:
-            raise RuntimeError(f"Could not parse frame at {timestamp:.2f}s from {video}")
+            raise RuntimeError(
+                f"Could not parse frame at {timestamp:.2f}s from {video}"
+            )
         frame = data[: end + 2]
         if DEBUG_SAVE_FRAMES:
             (frame_dir / f"frame_{index:06d}.jpg").write_bytes(frame)

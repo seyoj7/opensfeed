@@ -1,12 +1,14 @@
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 from urllib.parse import urlsplit
+from playwright.async_api import BrowserContext, Page, StorageState
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from platforms.base import BasePlatform, Post
 from services.browser import BrowserManager
 from services.auth import SessionManager
-
 
 _DOM_JS = Path(__file__).with_name("instagram_dom.js").read_text(encoding="utf-8")
 
@@ -36,7 +38,9 @@ class Instagram(BasePlatform):
         self.platform = "instagram"
 
     @asynccontextmanager
-    async def _context(self, saved_state):
+    async def _context(
+        self, saved_state: StorageState | None
+    ) -> AsyncGenerator[BrowserContext]:
         context = await self.browser.new_context(saved_state)
         try:
             yield context
@@ -73,9 +77,11 @@ class Instagram(BasePlatform):
             await self.session.save(self.platform, context)
             print("Session saved")
 
-    async def is_logged_in(self, context, page=None):
+    async def is_logged_in(
+        self, context: BrowserContext, page: Page | None = None
+    ) -> bool:
         own_page = page is None
-        if own_page:
+        if page is None:
             page = await context.new_page()
         try:
             if own_page:
@@ -92,7 +98,7 @@ class Instagram(BasePlatform):
             if own_page:
                 await page.close()
 
-    async def fetch_with_page(self, page, url: str) -> Post:
+    async def fetch_with_page(self, page: Page, url: str) -> Post:
         shortcode = _parse_post_url(url)
         try:
             response = await page.goto(url, wait_until="domcontentloaded")
@@ -108,11 +114,12 @@ class Instagram(BasePlatform):
                 except PlaywrightTimeoutError:
                     pass
 
-            post = await page.evaluate(_js("extractPost"), shortcode)
+            post = cast(
+                Post | None,
+                await page.evaluate(_js("extractPost"), shortcode),
+            )
             if not post or not any(post.values()):
-                raise RuntimeError(
-                    "Instagram post data was not found on the page"
-                )
+                raise RuntimeError("Instagram post data was not found on the page")
             return post
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch Instagram page: {exc}") from exc
