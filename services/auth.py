@@ -2,16 +2,16 @@ import os
 import json
 import base64
 import binascii
-import keyring
 from typing import cast
+from dotenv import load_dotenv
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from playwright.async_api import BrowserContext, StorageState
 
+from config import BASE_DIR
 from database import Sessions
 
-KEYRING_SERVICE = "openfeed"
-KEYRING_ACCOUNT = "session-encryption-key"
+ENV_KEY = "SESSION_ENCRYPTION_KEY"
 ENCRYPTED_PREFIX = "v1:"
 
 
@@ -20,25 +20,34 @@ class SessionManager:
         self.db = Sessions()
 
     def _key(self, create: bool = False) -> bytes:
-        stored = keyring.get_password(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        env_path = BASE_DIR / ".env"
+        load_dotenv(env_path)
+        stored = os.getenv(ENV_KEY)
         if stored is None:
             if not create:
                 raise RuntimeError(
-                    "Session encryption key is missing from the OS keyring"
+                    "Session encryption key is missing from the environment"
                 )
             key = AESGCM.generate_key(bit_length=256)
-            keyring.set_password(
-                KEYRING_SERVICE, KEYRING_ACCOUNT, base64.b64encode(key).decode("ascii")
-            )
+            encoded = base64.b64encode(key).decode("ascii")
+            prefix = ""
+            if env_path.exists() and env_path.stat().st_size > 0:
+                with env_path.open("rb") as f:
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b"\n":
+                        prefix = "\n"
+            fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(f"{prefix}{ENV_KEY}={encoded}\n")
+            os.chmod(env_path, 0o600)
+            os.environ[ENV_KEY] = encoded
             return key
         try:
             key = base64.b64decode(stored, validate=True)
         except (ValueError, binascii.Error) as exc:
-            raise RuntimeError(
-                "Invalid session encryption key in the OS keyring"
-            ) from exc
+            raise RuntimeError("Invalid session encryption key") from exc
         if len(key) != 32:
-            raise RuntimeError("Invalid session encryption key in the OS keyring")
+            raise RuntimeError("Invalid session encryption key")
         return key
 
     def _encrypt(self, platform: str, state: StorageState) -> str:

@@ -1,7 +1,7 @@
-camoufox
+camoucat
 cryptography
 groq
-keyring
 mcp
 playwright
 python-dotenv
+mcp<2

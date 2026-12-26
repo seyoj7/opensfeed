@@ -9,6 +9,7 @@ from mcp import types
 from mcp.server.fastmcp import FastMCP
 from playwright.async_api import BrowserContext, Page, StorageState
 
+from config import ENABLED_PLATFORMS
 from platforms.instagram import Instagram
 from platforms.x import X
 from services.auth import SessionManager
@@ -46,7 +47,8 @@ async def startup() -> None:
     sessions = SessionManager()
     try:
         states: dict[str, StorageState] = {}
-        for platform, (_, login_cmd) in STARTUP_PLATFORMS.items():
+        for platform in ENABLED_PLATFORMS:
+            _, login_cmd = STARTUP_PLATFORMS[platform]
             state = sessions.load(platform)
             if state is None:
                 logger.warning(
@@ -135,6 +137,10 @@ async def fetch_post(
     """Fetch an Instagram post or Reel, or an X post, by its URL."""
 
     logger.info("fetch_post request: platform=%s url=%s", platform, url)
+    if platform not in ENABLED_PLATFORMS:
+        error = RuntimeError(f"Platform '{platform}' is not enabled")
+        logger.error("fetch_post failed: platform=%s url=%s (%s)", platform, url, error)
+        raise error
     page = tabs.get(platform)
     if page is None:
         login_cmd = STARTUP_PLATFORMS[platform][1]

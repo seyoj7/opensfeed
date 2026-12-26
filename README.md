@@ -1,14 +1,14 @@
 # OpenFeed
 
-OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching social media posts with a real browser session, downloading their media, extracting video frames, and transcribing audio with an AI transcriber.
+OpenFeed is a MCP (Model Context Protocol) server for fetching social media posts with a real browser session, downloading their media, extracting video frames, and transcribing audio with an AI transcriber.
 
 ---
 
 ## Features
 
 - **Platform Support**: Currently fetches Instagram posts and Reels, and X (Twitter) posts, including images, videos and quotes.
-- **Encrypted Session Storage**: Saves browser sessions in SQLite encrypted with AES-256-GCM, using a 256-bit key stored in the OS keyring.
-- **Anti-Detection Browser**: Uses [Camoufox](https://camoufox.com/) (Playwright-compatible) with dedicated per-platform tabs and locks in server mode.
+- **Encrypted Session Storage**: Saves browser sessions in SQLite encrypted with AES-256-GCM, using a 256-bit key stored in `SESSION_ENCRYPTION_KEY` in the local `.env` file.
+- **Anti-Detection Browser**: Uses [Camoucat](https://camoubrowser.com/python) (Playwright-compatible) with dedicated per-platform tabs and locks in server mode.
 - **Media Pipeline**:
   - Downloads images and MP4/HLS (`.m3u8`) videos via HTTPS and FFmpeg, enforcing a configurable max duration.
   - Extracts scaled JPEG keyframes (`max 768px`) using FFmpeg (3–8 frames depending on duration).
@@ -23,8 +23,8 @@ OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching soc
 
 ### How It Works
 
-1. **Authentication (`services/auth.py`, `main.py`)**: Logging in via `python main.py ig login` or `python main.py x login` opens a browser window, waits up to 5 minutes for login detection, and saves the Playwright `StorageState` encrypted with AES-256-GCM (with the platform name as AAD) to SQLite while storing the encryption key in the OS keyring.
-2. **Scraping (`platforms/`)**: Each platform module validates the URL, opens/reuses a browser page, executes its companion DOM extraction script (`instagram_dom.js` / `x_dom.js`), and returns a normalized `Post` dict. On X, video playlists (`.m3u8`) are captured from network responses, clicking play buttons when needed.
+1. **Authentication (`services/auth.py`, `main.py`)**: Logging in via `python main.py ig login` or `python main.py x login` opens a browser window, waits up to 5 minutes for login detection, and saves the Playwright `StorageState` encrypted with AES-256-GCM (with the platform name as AAD) to SQLite while storing the encryption key as `SESSION_ENCRYPTION_KEY` in the local `.env` file (created with permissions `600` when generated automatically).
+2. **Scraping (`platforms/`)**: Each platform module validates the URL, opens/reuses a browser page, executes its companion DOM extraction script (`instagram_dom.js` / `x_dom.js`), and returns a normalized `Post` dict. On X, video playlists (`.m3u8`) are captured from the page response and network responses, clicking play buttons when needed.
 3. **Processing (`services/post_processor.py`)**:
    - Checks SQLite for existing local media and cached transcriptions.
    - Downloads missing videos and images (skipping videos whose duration cannot be probed; rejecting videos exceeding `MAX_VIDEO_DURATION_SECONDS`).
@@ -39,7 +39,7 @@ OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching soc
 ## Prerequisites
 
 - **Python 3.13+** (tested on Python 3.14)
-- **FFmpeg & FFprobe**: Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` or ensure both are available on your `PATH`.
+- **FFmpeg & FFprobe**: Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` (Windows) or ensure both are available on your `PATH` (on Ubuntu/Debian: `sudo apt install -y ffmpeg`).
 - **Transcription API Key**: Required for video transcription (currently uses the Groq API via `GROQ_API_KEY`).
 
 ---
@@ -49,19 +49,25 @@ OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching soc
 1. **Create a virtual environment and install dependencies:**
 
    ```bash
-   python -m venv .venv
    # Windows (PowerShell)
+   python -m venv .venv
    .venv\Scripts\Activate.ps1
+
    # macOS / Linux
+   python3 -m venv .venv
    source .venv/bin/activate
 
    pip install -r requirements.txt
    ```
 
-2. **Download the Camoufox browser binary:**
+2. **Download the Camoucat browser binary:**
 
    ```bash
-   python -m camoufox fetch
+   # Windows
+   python -m camoucat fetch
+
+   # macOS / Linux
+   python3 -m camoucat fetch
    ```
 
 3. **Configure environment variables:**
@@ -73,8 +79,13 @@ OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching soc
 
 4. **Log in to platforms:**
    ```bash
-   python main.py ig login   # Opens Instagram; log in within 5 minutes
-   python main.py x login    # Opens X; log in within 5 minutes
+   # Windows
+   python main.py ig login
+   python main.py x login   
+
+   # macOS / Linux
+   python3 main.py ig login
+   python3 main.py x login
    ```
 
 ---
@@ -84,7 +95,11 @@ OpenFeed is a local CLI and MCP (Model Context Protocol) server for fetching soc
 ### Run the MCP Server
 
 ```bash
+# Windows
 python server.py
+
+# macOS / Linux
+python3 server.py
 ```
 
 The server listens on `http://127.0.0.1:8000/mcp` (Streamable HTTP) and exposes:
@@ -96,10 +111,12 @@ The server listens on `http://127.0.0.1:8000/mcp` (Streamable HTTP) and exposes:
 
 ```bash
 # Fetch and process an Instagram post or Reel
-python main.py ig https://www.instagram.com/p/SHORTCODE/
+python main.py ig https://www.instagram.com/p/SHORTCODE/     # Windows
+python3 main.py ig https://www.instagram.com/p/SHORTCODE/    # macOS / Linux
 
 # Fetch and process an X/Twitter post
-python main.py x https://x.com/username/status/POST_ID
+python main.py x https://x.com/username/status/POST_ID       # Windows
+python3 main.py x https://x.com/username/status/POST_ID      # macOS / Linux
 ```
 
 The CLI prints the full processed record (including local media paths and transcriptions) as formatted JSON.
@@ -118,13 +135,15 @@ Settings live in [config.py](config.py):
 | `FRAMES_DIR`                 | `storage/frames`       | Output directory when `DEBUG_SAVE_FRAMES` is enabled                                          |
 | `DEBUG_SAVE_FRAMES`          | `False`                | Save extracted JPEG frames to disk in addition to returning them (forced `True` in `main.py`) |
 | `MAX_VIDEO_DURATION_SECONDS` | `300`                  | Maximum allowed video length (5 minutes)                                                      |
-| `HEADLESS`                   | `True`                 | Run Camoufox headless or with a visible window (forced `False` in `main.py`)                  |
+| `HEADLESS`                   | `False`                | Run Camoucat headless or with a visible window (forced `False` in `main.py`)                  |
 | `BROWSER_TIMEOUT`            | `10_000`               | Default Playwright action timeout in milliseconds                                             |
+| `WINDOW_SIZE`                | `(1280, 820)`          | Browser window size `(width, height)` passed to Camoucat                                      |
+| `ENABLED_PLATFORMS`          | `["x"]`                | Platforms loaded, warned about, and allowed by `server.py` (`"instagram"`, `"x"`)             |
 
 ---
 
 ## Security Notes
 
-- Session cookies and origins are encrypted at rest with AES-256-GCM; the encryption key is kept in your OS keyring rather than on disk.
+- Session cookies and origins are encrypted at rest with AES-256-GCM; the encryption key is stored in `SESSION_ENCRYPTION_KEY` in the local `.env` file (created with permissions `600` when generated automatically).
 - Downloaded files, the SQLite database, `bin/`, `.env`, and `.venv/` are excluded via `.gitignore`.
 - Only `https://` URLs are accepted for post pages and media downloads; filenames are validated against strict platform and post ID patterns.

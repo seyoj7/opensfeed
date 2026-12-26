@@ -16,6 +16,9 @@ from services.browser import BrowserManager
 from services.auth import SessionManager
 
 _M3U8_RE = re.compile(r"/pl/[^/]+\.m3u8(?:\?|$)")
+_M3U8_URL_RE = re.compile(
+    r"https://video\.twimg\.com/[^\"'\\\s<>]+/pl/[^/\"'\\\s<>]+\.m3u8(?:\?[^\"'\\\s<>]+)?"
+)
 _VIDEO_ID_RE = re.compile(
     r"/(?:ext_tw_video(?:_thumb)?|amplify_video(?:_thumb)?|tweet_video(?:_thumb)?)/(\d+)/"
 )
@@ -213,34 +216,58 @@ class X(BasePlatform):
             if len(candidates) == 1:
                 return candidates[0]
 
-        play = await page.evaluate_handle(
-            _js("findPlayButton"),
-            {"username": username, "postId": post_id, "index": index},
-        )
-        try:
-            play_element = play.as_element()
-            if play_element is None:
-                return None
+        seen_before_click = set(recorded_urls)
 
-            seen_before_click = set(recorded_urls)
+        def find_match() -> str | None:
+            if poster_id is not None:
+                return _match_recorded_playlist(
+                    recorded_urls, assigned_urls, poster_id
+                )
+            return next(
+                (
+                    url
+                    for url in recorded_urls
+                    if url not in assigned_urls and url not in seen_before_click
+                ),
+                None,
+            )
 
-            def matches_player(resp: Response) -> bool:
-                if not _is_playlist_response(resp) or resp.url in assigned_urls:
-                    return False
-                if poster_id is not None:
-                    return _video_id_from_url(resp.url) == poster_id
-                return resp.url not in seen_before_click
+        clicked = False
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 15.0
+        while loop.time() < deadline:
+            matched = find_match()
+            if matched is not None:
+                return matched
 
+            play = await page.evaluate_handle(
+                _js("findPlayButton"),
+                {"username": username, "postId": post_id, "index": index},
+            )
             try:
-                async with page.expect_response(
-                    matches_player, timeout=15_000
-                ) as video_response:
-                    await play_element.click()
-                return (await video_response.value).url
+                play_element = play.as_element()
+                if play_element is None:
+                    if not clicked:
+                        return None
+                else:
+                    await play_element.click(force=True)
+                    clicked = True
             except PlaywrightTimeoutError:
-                return None
-        finally:
-            await play.dispose()
+                pass
+            except PlaywrightError as exc:
+                if "not attached" not in str(exc):
+                    raise
+            finally:
+                await play.dispose()
+
+            wait_until = min(deadline, loop.time() + 1.5)
+            while loop.time() < wait_until:
+                matched = find_match()
+                if matched is not None:
+                    return matched
+                await asyncio.sleep(0.25)
+
+        return find_match()
 
     async def _capture_video_urls(
         self,
@@ -287,6 +314,14 @@ class X(BasePlatform):
                 raise RuntimeError(f"X returned HTTP {response.status}")
             if "/i/flow/login" in page.url or "/login" in page.url:
                 raise RuntimeError("X session expired; log in again")
+            if response is not None:
+                try:
+                    body = (await response.text()).replace("\\/", "/")
+                except PlaywrightError:
+                    body = ""
+                for match in _M3U8_URL_RE.findall(body):
+                    if match not in recorded_urls:
+                        recorded_urls.append(match)
 
             target_args = {"username": username, "postId": post_id}
             try:
