@@ -218,9 +218,16 @@ const getCardShortUrls = ({ username, postId }) => {
   if (findExternalUrls(article).length > 0) return [];
   if (own(article, 'img[alt="Card image"]').length === 0) return [];
   const description = meta("og:description") || "";
-  return [
-    ...new Set(description.match(/https:\/\/t\.co\/[A-Za-z0-9]+/g) || []),
+  const shortUrls = [
+    ...(description.match(/https:\/\/t\.co\/[A-Za-z0-9]+/g) || []),
   ];
+  for (const link of own(article, 'a[href^="https://t.co/"]')) {
+    const match = link
+      .getAttribute("href")
+      ?.match(/^https:\/\/t\.co\/[A-Za-z0-9]+/);
+    if (match) shortUrls.push(match[0]);
+  }
+  return [...new Set(shortUrls)];
 };
 
 const waitForTarget = ({ username, postId }) =>
