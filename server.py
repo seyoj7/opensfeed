@@ -134,7 +134,7 @@ def _build_tool_result(
 async def fetch_post(
     platform: Literal["instagram", "x"], url: str
 ) -> list[types.TextContent | types.ImageContent]:
-    """Fetch an Instagram post or Reel, or an X post, by its URL."""
+    """Fetch an Instagram or X post by URL."""
 
     logger.info("fetch_post request: platform=%s url=%s", platform, url)
     if platform not in ENABLED_PLATFORMS:
