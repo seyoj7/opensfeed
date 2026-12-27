@@ -191,7 +191,7 @@ const findExternalUrls = (article) => {
   return urls;
 };
 
-const findQuoteUrl = (article, postId) => {
+const findQuote = (article, postId) => {
   const containers = [
     ...article.querySelectorAll('[data-testid="quoteTweet"]'),
     ...article.querySelectorAll(QUOTE_CONTAINER_SELECTOR),
@@ -205,7 +205,10 @@ const findQuoteUrl = (article, postId) => {
       links.find(({ link }) => TIMESTAMP_RE.test(link.textContent || "")) ||
       links[0];
     if (match) {
-      return `https://x.com/${match.parsed.username}/status/${match.parsed.postId}`;
+      return {
+        id: match.parsed.postId,
+        url: `https://x.com/${match.parsed.username}/status/${match.parsed.postId}`,
+      };
     }
   }
   return null;
@@ -289,25 +292,26 @@ const extractPost = ({ username, postId, videoUrls }) => {
     }
   }
 
-  const captionEl =
+  const tweetEl =
     own(article, '[data-testid="tweetText"]')[0] ||
     own(article, 'div.whitespace-pre-wrap[dir="auto"]')[0] ||
     null;
-  let caption = captionEl ? readText(captionEl).trim() || null : null;
+  let tweet = tweetEl ? readText(tweetEl).trim() || null : null;
   const extraUrls = [...findExternalUrls(article)];
-  const quoteUrl = findQuoteUrl(article, postId);
-  if (quoteUrl) extraUrls.push(quoteUrl);
+  const quote = findQuote(article, postId);
+  if (quote) extraUrls.push(quote.url);
   for (const extraUrl of extraUrls) {
-    if (!caption) {
-      caption = extraUrl;
-    } else if (!caption.includes(extraUrl)) {
-      caption = `${caption}\n${extraUrl}`;
+    if (!tweet) {
+      tweet = extraUrl;
+    } else if (!tweet.includes(extraUrl)) {
+      tweet = `${tweet}\n${extraUrl}`;
     }
   }
 
   return {
     username: parseStatusLink(permalink).username,
-    caption,
+    tweet,
+    quoted_tweet_id: quote ? quote.id : null,
     image_urls: images,
     video_urls: videoUrls,
     is_video: videoUrls.some(Boolean),

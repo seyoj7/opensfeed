@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from playwright.async_api import BrowserContext, Page, Response, StorageState
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from platforms.base import BasePlatform, Post
+from platforms.base import BasePlatform, XPost
 from services.browser import BrowserManager
 from services.auth import SessionManager
 
@@ -299,7 +299,7 @@ class X(BasePlatform):
             video_urls.append(url)
         return video_urls
 
-    async def fetch_with_page(self, page: Page, url: str) -> Post:
+    async def fetch_with_page(self, page: Page, url: str) -> XPost:
         username, post_id = _parse_post_url(url)
         recorded_urls: list[str] = []
 
@@ -344,7 +344,7 @@ class X(BasePlatform):
                 page, username, post_id, players, recorded_urls
             )
             post = cast(
-                Post | None,
+                XPost | None,
                 await page.evaluate(
                     _js("extractPost"),
                     {**target_args, "videoUrls": video_urls},
@@ -360,17 +360,17 @@ class X(BasePlatform):
                 resolved = await asyncio.to_thread(_resolve_tco_url, short_url)
                 if not resolved:
                     continue
-                if not post["caption"]:
-                    post["caption"] = resolved
-                elif resolved not in post["caption"]:
-                    post["caption"] = f'{post["caption"]}\n{resolved}'
+                if not post["tweet"]:
+                    post["tweet"] = resolved
+                elif resolved not in post["tweet"]:
+                    post["tweet"] = f'{post["tweet"]}\n{resolved}'
             return post
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch X page: {exc}") from exc
         finally:
             page.remove_listener("response", record_playlist)
 
-    async def fetch(self, url: str) -> Post:
+    async def fetch(self, url: str) -> XPost:
         _parse_post_url(url)
 
         saved_state = self.session.load(self.platform)

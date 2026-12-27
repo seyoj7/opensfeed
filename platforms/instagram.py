@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import BrowserContext, Page, StorageState
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from platforms.base import BasePlatform, Post
+from platforms.base import BasePlatform, InstagramPost
 from services.browser import BrowserManager
 from services.auth import SessionManager
 
@@ -98,7 +98,7 @@ class Instagram(BasePlatform):
             if own_page:
                 await page.close()
 
-    async def fetch_with_page(self, page: Page, url: str) -> Post:
+    async def fetch_with_page(self, page: Page, url: str) -> InstagramPost:
         shortcode = _parse_post_url(url)
         try:
             response = await page.goto(url, wait_until="domcontentloaded")
@@ -115,7 +115,7 @@ class Instagram(BasePlatform):
                     pass
 
             post = cast(
-                Post | None,
+                InstagramPost | None,
                 await page.evaluate(_js("extractPost"), shortcode),
             )
             if not post or not any(post.values()):
@@ -124,7 +124,7 @@ class Instagram(BasePlatform):
         except PlaywrightError as exc:
             raise RuntimeError(f"Could not fetch Instagram page: {exc}") from exc
 
-    async def fetch(self, url: str) -> Post:
+    async def fetch(self, url: str) -> InstagramPost:
         _parse_post_url(url)
 
         saved_state = self.session.load(self.platform)

@@ -109,6 +109,14 @@ const extractPost = (shortcode) => {
   }
 
   const uniqueImages = [...new Set(images)];
+  const postType =
+    media?.carousel_media?.length || media?.media_type === 8
+      ? "carousel"
+      : media?.product_type === "clips" ||
+          /^\/reels?\//.test(location.pathname) ||
+          isVideo
+        ? "reel"
+        : "image";
   return {
     username:
       media?.user?.username ||
@@ -116,6 +124,7 @@ const extractPost = (shortcode) => {
       ogUsernameForShortcode(shortcode) ||
       null,
     caption,
+    post_type: postType,
     image_urls: uniqueImages,
     video_urls: videos,
     is_video: isVideo,

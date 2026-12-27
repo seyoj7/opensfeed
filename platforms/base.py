@@ -1,15 +1,32 @@
 from abc import ABC, abstractmethod
-from typing import TypedDict
+from typing import Literal, TypedDict
+
+InstagramPostType = Literal["reel", "image", "carousel"]
 
 
-class Post(TypedDict):
+class XPost(TypedDict):
     username: str | None
-    caption: str | None
+    tweet: str | None
+    quoted_tweet_id: str | None
     image_urls: list[str]
     video_urls: list[str | None]
     is_video: bool
     is_image: bool
     posting_date: str | None
+
+
+class InstagramPost(TypedDict):
+    username: str | None
+    caption: str | None
+    post_type: InstagramPostType
+    image_urls: list[str]
+    video_urls: list[str | None]
+    is_video: bool
+    is_image: bool
+    posting_date: str | None
+
+
+Post = XPost | InstagramPost
 
 
 class BasePlatform(ABC):

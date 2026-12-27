@@ -2,7 +2,7 @@ import json
 import sqlite3
 from typing import Any, TypedDict, cast
 from config import DATABASE_PATH
-from platforms.base import Post
+from platforms.base import InstagramPost, XPost
 from services.transcriber import TranscriptionResult
 
 
@@ -26,18 +26,31 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             )
             """)
         connection.execute("""
-            CREATE TABLE IF NOT EXISTS posts (
-                platform TEXT NOT NULL,
-                post_id TEXT NOT NULL,
+            CREATE TABLE IF NOT EXISTS x_posts (
+                post_id TEXT PRIMARY KEY,
                 username TEXT,
-                caption TEXT,
+                tweet TEXT,
+                quoted_tweet_id TEXT,
                 posting_date TEXT,
                 image_urls TEXT NOT NULL,
                 video_urls TEXT NOT NULL,
                 local_video_paths TEXT NOT NULL,
                 local_image_paths TEXT NOT NULL DEFAULT '[]',
-                transcriptions TEXT NOT NULL DEFAULT '[]',
-                PRIMARY KEY (platform, post_id)
+                transcriptions TEXT NOT NULL DEFAULT '[]'
+            )
+            """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS instagram_posts (
+                post_id TEXT PRIMARY KEY,
+                username TEXT,
+                caption TEXT,
+                post_type TEXT NOT NULL,
+                posting_date TEXT,
+                image_urls TEXT NOT NULL,
+                video_urls TEXT NOT NULL,
+                local_video_paths TEXT NOT NULL,
+                local_image_paths TEXT NOT NULL DEFAULT '[]',
+                transcriptions TEXT NOT NULL DEFAULT '[]'
             )
             """)
 
@@ -54,18 +67,18 @@ class Sessions:
         self.connection.close()
 
 
-class Posts:
+class _PlatformPosts:
+    _table: str
+    _platform: str
+
     def __init__(self):
         self.connection = _connect()
         initialize_database(self.connection)
 
-    def get_media_paths(
-        self, platform: str, post_id: str
-    ) -> tuple[list[str | None], list[str]]:
+    def get_media_paths(self, post_id: str) -> tuple[list[str | None], list[str]]:
         row = self.connection.execute(
-            """SELECT local_video_paths, local_image_paths FROM posts
-               WHERE platform = ? AND post_id = ?""",
-            (platform, post_id),
+            f"SELECT local_video_paths, local_image_paths FROM {self._table} WHERE post_id = ?",
+            (post_id,),
         ).fetchone()
         if not row:
             return ([], [])
@@ -74,56 +87,19 @@ class Posts:
             cast(list[str], json.loads(row[1])),
         )
 
-    def save(
-        self,
-        platform: str,
-        post_id: str,
-        post: Post,
-        video_paths: list[str | None],
-        image_paths: list[str],
-    ) -> dict[str, Any]:
-        existing = self.connection.execute(
-            "SELECT transcriptions FROM posts WHERE platform = ? AND post_id = ?",
-            (platform, post_id),
+    def _existing_transcriptions(self, post_id: str) -> str:
+        row = self.connection.execute(
+            f"SELECT transcriptions FROM {self._table} WHERE post_id = ?",
+            (post_id,),
         ).fetchone()
-        record: dict[str, Any] = {
-            "platform": platform,
-            "post_id": post_id,
-            **post,
-            "local_video_paths": video_paths,
-        }
-        self.connection.execute(
-            """INSERT OR REPLACE INTO posts
-               (platform, post_id, username, caption, posting_date,
-                image_urls, video_urls, local_video_paths, local_image_paths,
-                transcriptions)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                platform,
-                post_id,
-                post["username"],
-                post["caption"],
-                post["posting_date"],
-                json.dumps(post["image_urls"], ensure_ascii=False),
-                json.dumps(post["video_urls"], ensure_ascii=False),
-                json.dumps(video_paths, ensure_ascii=False),
-                json.dumps(image_paths, ensure_ascii=False),
-                existing[0] if existing else "[]",
-            ),
-        )
-        self.connection.commit()
-        return record
-
-    def close(self) -> None:
-        self.connection.close()
+        return row[0] if row else "[]"
 
     def get_transcription(
-        self, platform: str, post_id: str, video_index: int
+        self, post_id: str, video_index: int
     ) -> StoredTranscription | None:
         row = self.connection.execute(
-            """SELECT transcriptions FROM posts
-               WHERE platform = ? AND post_id = ?""",
-            (platform, post_id),
+            f"SELECT transcriptions FROM {self._table} WHERE post_id = ?",
+            (post_id,),
         ).fetchone()
         if row is None:
             return None
@@ -134,31 +110,111 @@ class Posts:
 
     def save_transcription(
         self,
-        platform: str,
         post_id: str,
         video_index: int,
         result: TranscriptionResult,
     ) -> TranscriptionResult:
         row = self.connection.execute(
-            """SELECT transcriptions FROM posts
-               WHERE platform = ? AND post_id = ?""",
-            (platform, post_id),
+            f"SELECT transcriptions FROM {self._table} WHERE post_id = ?",
+            (post_id,),
         ).fetchone()
         if row is None:
-            raise ValueError(f"Post not found: {platform}/{post_id}")
+            raise ValueError(f"Post not found: {self._platform}/{post_id}")
         transcriptions = json.loads(row[0])
         while len(transcriptions) <= video_index:
             transcriptions.append(None)
         transcriptions[video_index] = {
-            "language": result["language"], "transcription": result["transcription"]
+            "language": result["language"],
+            "transcription": result["transcription"],
         }
         self.connection.execute(
-            """UPDATE posts SET transcriptions = ?
-               WHERE platform = ? AND post_id = ?""",
-            (
-                json.dumps(transcriptions, ensure_ascii=False),
-                platform, post_id,
-            ),
+            f"UPDATE {self._table} SET transcriptions = ? WHERE post_id = ?",
+            (json.dumps(transcriptions, ensure_ascii=False), post_id),
         )
         self.connection.commit()
         return result
+
+    def close(self) -> None:
+        self.connection.close()
+
+
+class XPosts(_PlatformPosts):
+    _table = "x_posts"
+    _platform = "x"
+
+    def save(
+        self,
+        post_id: str,
+        post: XPost,
+        video_paths: list[str | None],
+        image_paths: list[str],
+    ) -> dict[str, Any]:
+        transcriptions = self._existing_transcriptions(post_id)
+        record: dict[str, Any] = {
+            "platform": self._platform,
+            "post_id": post_id,
+            **post,
+            "local_video_paths": video_paths,
+        }
+        self.connection.execute(
+            """INSERT OR REPLACE INTO x_posts
+               (post_id, username, tweet, quoted_tweet_id, posting_date,
+                image_urls, video_urls, local_video_paths, local_image_paths,
+                transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                post_id,
+                post["username"],
+                post["tweet"],
+                post["quoted_tweet_id"],
+                post["posting_date"],
+                json.dumps(post["image_urls"], ensure_ascii=False),
+                json.dumps(post["video_urls"], ensure_ascii=False),
+                json.dumps(video_paths, ensure_ascii=False),
+                json.dumps(image_paths, ensure_ascii=False),
+                transcriptions,
+            ),
+        )
+        self.connection.commit()
+        return record
+
+
+class InstagramPosts(_PlatformPosts):
+    _table = "instagram_posts"
+    _platform = "instagram"
+
+    def save(
+        self,
+        post_id: str,
+        post: InstagramPost,
+        video_paths: list[str | None],
+        image_paths: list[str],
+    ) -> dict[str, Any]:
+        transcriptions = self._existing_transcriptions(post_id)
+        record: dict[str, Any] = {
+            "platform": self._platform,
+            "post_id": post_id,
+            **post,
+            "local_video_paths": video_paths,
+        }
+        self.connection.execute(
+            """INSERT OR REPLACE INTO instagram_posts
+               (post_id, username, caption, post_type, posting_date,
+                image_urls, video_urls, local_video_paths, local_image_paths,
+                transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                post_id,
+                post["username"],
+                post["caption"],
+                post["post_type"],
+                post["posting_date"],
+                json.dumps(post["image_urls"], ensure_ascii=False),
+                json.dumps(post["video_urls"], ensure_ascii=False),
+                json.dumps(video_paths, ensure_ascii=False),
+                json.dumps(image_paths, ensure_ascii=False),
+                transcriptions,
+            ),
+        )
+        self.connection.commit()
+        return record

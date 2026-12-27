@@ -1,10 +1,10 @@
 import asyncio
 import logging
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
-from database import Posts
-from platforms.base import Post
+from database import InstagramPosts, XPosts
+from platforms.base import InstagramPost, Post, XPost
 from services.downloader import download_images, download_videos
 from services.frames import Frame, extract_frames
 from services.transcriber import transcribe_video
@@ -31,9 +31,14 @@ def _process_post(
     frames_by_video: list[list[Frame]] | None = None,
 ) -> dict[str, Any]:
     post_id = urlsplit(url).path.strip("/").split("/")[-1]
-    db = Posts()
+    if platform == "x":
+        db: XPosts | InstagramPosts = XPosts()
+    elif platform == "instagram":
+        db = InstagramPosts()
+    else:
+        raise ValueError(f"Unsupported platform: {platform}")
     try:
-        existing_videos, existing_images = db.get_media_paths(platform, post_id)
+        existing_videos, existing_images = db.get_media_paths(post_id)
         if post["is_video"] and not any(post["video_urls"]):
             logging.warning(
                 "Video detected in %s/%s, but no downloadable video URL was found; "
@@ -47,7 +52,14 @@ def _process_post(
         image_paths = download_images(
             post["image_urls"], platform, post_id, existing_images
         )
-        record = db.save(platform, post_id, post, video_paths, image_paths)
+        if platform == "x":
+            record = cast(XPosts, db).save(
+                post_id, cast(XPost, post), video_paths, image_paths
+            )
+        else:
+            record = cast(InstagramPosts, db).save(
+                post_id, cast(InstagramPost, post), video_paths, image_paths
+            )
         transcriptions: list[dict[str, Any] | None] = []
         for index, video_path in enumerate(video_paths):
             if video_path is None:
@@ -62,13 +74,13 @@ def _process_post(
                 logging.warning("Could not extract frames from %s: %s", video_path, exc)
             if frames_by_video is not None:
                 frames_by_video.append(extracted_frames)
-            transcription = db.get_transcription(platform, post_id, index)
+            transcription = db.get_transcription(post_id, index)
             if transcription is None:
                 result = transcribe_video(video_path)
                 if result is None:
                     transcriptions.append(None)
                     continue
-                db.save_transcription(platform, post_id, index, result)
+                db.save_transcription(post_id, index, result)
                 transcriptions.append(
                     {
                         "language": result["language"],
