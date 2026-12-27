@@ -39,7 +39,12 @@ OpenFeed is a MCP (Model Context Protocol) server for fetching social media post
 ## Prerequisites
 
 - **Python 3.13+** (tested on Python 3.14)
-- **FFmpeg & FFprobe**: Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` (Windows) or ensure both are available on your `PATH` (on Ubuntu/Debian: `sudo apt install -y ffmpeg`).
+- **FFmpeg & FFprobe** (required for video downloads, duration checks, frame extraction, and audio extraction):
+  - **Windows**: Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` or add both to your `PATH`.
+  - **Ubuntu / Debian**: `sudo apt install -y ffmpeg` (includes `ffprobe`).
+  - **macOS**: `brew install ffmpeg` (includes `ffprobe`).
+  - Verify with `ffmpeg -version` and `ffprobe -version`.
+  - Note: Do not leave Windows `bin/*.exe` files in place on Linux/macOS, since the loader prefers `bin/ffmpeg.exe` and `bin/ffprobe.exe` when those files exist.
 - **Transcription API Key**: Required for video transcription (currently uses the Groq API via `GROQ_API_KEY`).
 
 ---
