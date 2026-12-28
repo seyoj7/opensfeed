@@ -1,12 +1,9 @@
 import json
 import sqlite3
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import Any, TypedDict, cast
 from config import DATABASE_PATH
-from platforms.base import InstagramPost, XPost
+from platforms.base import InstagramPost, RedditPost, XPost
 from services.transcriber import TranscriptionResult
-
-if TYPE_CHECKING:
-    from platforms.reddit import RedditPost
 
 
 class StoredTranscription(TypedDict):
@@ -247,7 +244,7 @@ class RedditPosts(_PlatformPosts):
     def save(
         self,
         post_id: str,
-        post: "RedditPost",
+        post: RedditPost,
         video_paths: list[str | None],
         image_paths: list[str],
     ) -> dict[str, Any]:

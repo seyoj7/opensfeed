@@ -15,6 +15,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from config import VIDEO_DIR
+from platforms.base import BasePlatform, RedditPost
 from services.auth import SessionManager
 from services.browser import BrowserManager
 from services.downloader import ffmpeg
@@ -27,26 +28,6 @@ _DOM_JS = Path(__file__).with_name("reddit_dom.js").read_text(encoding="utf-8")
 
 def _js(fn_name: str) -> str:
     return f"() => {{\n{_DOM_JS}\nreturn {fn_name}();\n}}"
-
-
-class RedditComment(TypedDict):
-    author: str
-    text: str
-    score: int
-
-
-class RedditPost(TypedDict):
-    title: str | None
-    body: str | None
-    subreddit: str | None
-    author: str | None
-    score: int
-    posting_date: str | None
-    image_urls: list[str]
-    video_urls: list[str | None]
-    is_video: bool
-    is_image: bool
-    comments: list[RedditComment]
 
 
 class _ExtractedResult(TypedDict):
@@ -168,7 +149,7 @@ def get_post_id(url: str) -> str:
     return _post_id_from_path(path)
 
 
-class Reddit:
+class Reddit(BasePlatform):
     def __init__(self):
         self.browser = BrowserManager()
         self.session = SessionManager()

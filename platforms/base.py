@@ -26,10 +26,34 @@ class InstagramPost(TypedDict):
     posting_date: str | None
 
 
-Post = XPost | InstagramPost
+class RedditComment(TypedDict):
+    author: str
+    text: str
+    score: int
+
+
+class RedditPost(TypedDict):
+    title: str | None
+    body: str | None
+    subreddit: str | None
+    author: str | None
+    score: int
+    posting_date: str | None
+    image_urls: list[str]
+    video_urls: list[str | None]
+    is_video: bool
+    is_image: bool
+    comments: list[RedditComment]
+
+
+Post = XPost | InstagramPost | RedditPost
 
 
 class BasePlatform(ABC):
+    @abstractmethod
+    def get_post_id(self, url: str) -> str:
+        pass
+
     @abstractmethod
     async def login(self) -> None:
         pass

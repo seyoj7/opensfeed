@@ -65,11 +65,10 @@ async def startup() -> None:
     finally:
         sessions.close()
 
-    browser_manager = BrowserManager()
     if not states:
-        await browser_manager.start()
         return
 
+    browser_manager = BrowserManager()
     storage_state: StorageState = {
         "cookies": [c for state in states.values() for c in state.get("cookies", [])],
         "origins": [o for state in states.values() for o in state.get("origins", [])],
@@ -194,6 +193,8 @@ async def fetch_reddit_post(
 async def main() -> None:
     try:
         await startup()
+        if not tabs:
+            return
         print(
             "Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr
         )
