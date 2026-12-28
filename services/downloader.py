@@ -3,6 +3,7 @@ import math
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,11 +11,22 @@ from urllib.parse import SplitResult, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from config import IMAGE_DIR, MAX_VIDEO_DURATION_SECONDS, VIDEO_DIR
+from config import (
+    BASE_DIR,
+    IMAGE_DIR,
+    MAX_VIDEO_DURATION_SECONDS,
+    VIDEO_DIR,
+)
+from platforms.config import PLATFORMS
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) "
+    "Gecko/20100101 Firefox/133.0"
+)
 
 
 def _filename(platform: str, post_id: str, index: int) -> str:
-    if platform not in ("instagram", "x", "reddit") or not re.fullmatch(
+    if platform not in PLATFORMS or not re.fullmatch(
         r"[A-Za-z0-9_-]+", post_id
     ):
         raise ValueError("Invalid platform or post ID for media filename")
@@ -58,25 +70,31 @@ def _temporary_file(path: Path) -> Generator[Path]:
         temporary.unlink(missing_ok=True)
 
 
-def ffmpeg() -> Path | str:
-    ffmpeg = Path(__file__).resolve().parent.parent / "bin" / "ffmpeg.exe"
-    if not ffmpeg.is_file():
-        ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
+def _find_binary(name: str) -> Path | str:
+    if sys.platform == "win32":
+        candidate = BASE_DIR / "bin" / f"{name}.exe"
+        if candidate.is_file():
+            return candidate
+    found = shutil.which(name)
+    if found:
+        return found
+    if sys.platform == "win32":
         raise RuntimeError(
-            "Place ffmpeg.exe in the project's bin folder or add FFmpeg to PATH"
+            f"Place {name}.exe in the project's bin folder or add {name} to PATH"
         )
-    return ffmpeg
+    raise RuntimeError(f"Add {name} to PATH")
+
+
+def ffmpeg() -> Path | str:
+    return _find_binary("ffmpeg")
+
+
+def ffprobe() -> Path | str:
+    return _find_binary("ffprobe")
 
 
 def video_duration(source: Path | str) -> float:
-    ffprobe = Path(__file__).resolve().parent.parent / "bin" / "ffprobe.exe"
-    if not ffprobe.is_file():
-        ffprobe = shutil.which("ffprobe")
-    if not ffprobe:
-        raise RuntimeError("FFprobe is not available")
-
-    command = [str(ffprobe), "-v", "error"]
+    command = [str(ffprobe()), "-v", "error"]
     if not Path(source).is_file():
         command.extend(["-protocol_whitelist", "https,tls,tcp,crypto"])
     command.extend(
@@ -159,9 +177,10 @@ def download_videos(
                             text=True,
                         )
                     else:
-                        with urlopen(url, timeout=30) as source, temporary.open(
-                            "xb"
-                        ) as target:
+                        with urlopen(
+                            Request(url, headers={"User-Agent": USER_AGENT}),
+                            timeout=30,
+                        ) as source, temporary.open("xb") as target:
                             shutil.copyfileobj(source, target)
             except (OSError, subprocess.CalledProcessError) as exc:
                 raise RuntimeError(f"Could not download video {index}: {exc}") from exc
@@ -207,7 +226,8 @@ def download_images(
                 continue
             try:
                 with urlopen(
-                    Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30
+                    Request(url, headers={"User-Agent": USER_AGENT}),
+                    timeout=30,
                 ) as source:
                     content_type = (
                         source.headers.get("Content-Type", "").split(";")[0].lower()

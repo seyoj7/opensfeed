@@ -1,19 +1,15 @@
 import asyncio
 import re
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO, TypedDict, cast
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.error import HTTPError, URLError
-from playwright.async_api import BrowserContext, Page, Response, StorageState
+from playwright.async_api import BrowserContext, Page, Response
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from platforms.base import BasePlatform, XPost
-from services.browser import BrowserManager
-from services.auth import SessionManager
 
 _M3U8_RE = re.compile(r"/pl/[^/]+\.m3u8(?:\?|$)")
 _M3U8_URL_RE = re.compile(
@@ -125,55 +121,12 @@ def _parse_post_url(url: str) -> tuple[str, str]:
 
 
 class X(BasePlatform):
-    def __init__(self):
-        self.browser = BrowserManager()
-        self.session = SessionManager()
-        self.platform = "x"
+    platform = "x"
+    display_name = "X"
+    login_url = "https://x.com/i/flow/login"
 
     def get_post_id(self, url: str) -> str:
         return _parse_post_url(url)[1]
-
-    @asynccontextmanager
-    async def _context(
-        self, saved_state: StorageState | None
-    ) -> AsyncGenerator[BrowserContext]:
-        context = await self.browser.new_context(saved_state)
-        try:
-            yield context
-        finally:
-            await context.close()
-
-    async def login(self) -> None:
-        saved_state = self.session.load(self.platform)
-        async with self._context(saved_state) as context:
-            if saved_state and await self.is_logged_in(context):
-                print("Already logged in")
-                return
-            if saved_state:
-                self.session.delete(self.platform)
-                await context.clear_cookies()
-                print("Saved session expired; please log in again")
-
-            page = await context.new_page()
-            print("Page created")
-
-            await page.goto(
-                "https://x.com/i/flow/login",
-                wait_until="domcontentloaded",
-                timeout=30000,
-            )
-            print("Waiting for login...")
-
-            try:
-                async with asyncio.timeout(300):
-                    while not await self.is_logged_in(context, page):
-                        await asyncio.sleep(1)
-            except TimeoutError as exc:
-                raise TimeoutError("X login was not detected within 5 minutes") from exc
-            print("Login detected")
-
-            await self.session.save(self.platform, context)
-            print("Session saved")
 
     async def is_logged_in(
         self, context: BrowserContext, page: Page | None = None
@@ -372,26 +325,3 @@ class X(BasePlatform):
             raise RuntimeError(f"Could not fetch X page: {exc}") from exc
         finally:
             page.remove_listener("response", record_playlist)
-
-    async def fetch(self, url: str) -> XPost:
-        _parse_post_url(url)
-
-        saved_state = self.session.load(self.platform)
-        if saved_state is None:
-            raise RuntimeError("No saved X session; log in first")
-
-        try:
-            async with self._context(saved_state) as context:
-                if not await self.is_logged_in(context):
-                    raise RuntimeError("X session expired; log in again")
-                page = await context.new_page()
-                try:
-                    return await self.fetch_with_page(page, url)
-                finally:
-                    await page.close()
-        except PlaywrightError as exc:
-            raise RuntimeError(f"Could not fetch X page: {exc}") from exc
-
-    async def close(self) -> None:
-        await self.browser.close()
-        self.session.close()

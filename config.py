@@ -15,6 +15,3 @@ DEBUG_SAVE_FRAMES = False
 HEADLESS = False
 BROWSER_TIMEOUT = 10_000
 WINDOW_SIZE = (1280, 820)
-
-# Enabled platforms
-ENABLED_PLATFORMS = ["x", "instagram", "reddit"]

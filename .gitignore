@@ -5,3 +5,4 @@ AGENTS.md
 bin/
 .env
 tests
+settings.json

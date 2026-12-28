@@ -7,6 +7,7 @@ import config
 config.HEADLESS = False
 config.DEBUG_SAVE_FRAMES = True
 
+from platforms.config import PLATFORMS as PLATFORM_CONFIGS
 from platforms.instagram import Instagram
 from platforms.reddit import Reddit
 from platforms.x import X
@@ -14,20 +15,26 @@ from services.post_processor import process_post
 
 
 async def main() -> None:
+    platform_classes: dict[str, type[Instagram | X | Reddit]] = {
+        "x": X,
+        "instagram": Instagram,
+        "reddit": Reddit,
+    }
+    cli_aliases = {"ig": "instagram"}
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("platform", choices=["ig", "x", "reddit"])
+    parser.add_argument(
+        "platform", choices=list(PLATFORM_CONFIGS) + list(cli_aliases)
+    )
     parser.add_argument(
         "target", help="'login' or an Instagram post/Reel, X post, or Reddit post URL"
     )
     args = parser.parse_args()
 
-    platforms: dict[str, tuple[str, type[Instagram | X | Reddit]]] = {
-        "ig": ("instagram", Instagram),
-        "x": ("x", X),
-        "reddit": ("reddit", Reddit),
-    }
-    platform_name, platform_cls = platforms[args.platform]
-    platform = platform_cls()
+    arg_platform: str = args.platform
+    platform_name = cli_aliases.get(arg_platform, arg_platform)
+    platform_cfg = PLATFORM_CONFIGS[platform_name]
+    platform = platform_classes[platform_cfg.name]()
 
     try:
         if args.target == "login":

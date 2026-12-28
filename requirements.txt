@@ -4,4 +4,3 @@ groq
 mcp
 playwright
 python-dotenv
-mcp<2

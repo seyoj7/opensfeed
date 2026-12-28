@@ -1,8 +1,6 @@
 import asyncio
 import re
 import subprocess
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TypedDict, cast
 from urllib.error import HTTPError
@@ -10,17 +8,14 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from playwright.async_api import BrowserContext, Page, Response, StorageState
+from playwright.async_api import BrowserContext, Page, Response
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from config import VIDEO_DIR
 from platforms.base import BasePlatform, RedditPost
-from services.auth import SessionManager
-from services.browser import BrowserManager
-from services.downloader import ffmpeg
+from services.downloader import USER_AGENT, ffmpeg
 
-USER_AGENT = "linux:opensfeed:1.0 (local research tool)"
 _REDDIT_HOSTS = ("reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com")
 _QUALITY_RE = re.compile(r"(?:DASH|CMAF|HLS)_(\d+)", re.IGNORECASE)
 _DOM_JS = Path(__file__).with_name("reddit_dom.js").read_text(encoding="utf-8")
@@ -144,67 +139,35 @@ def _mux_video_and_audio(
         out_tmp.unlink(missing_ok=True)
 
 
+def _resolve_share_url(url: str) -> str:
+    req = Request(url, headers={"User-Agent": USER_AGENT})
+    with urlopen(req, timeout=10) as resp:
+        resolved = resp.geturl()
+    _, path = _validate_reddit_url(resolved)
+    if "/s/" in path:
+        raise RuntimeError("Reddit share link did not redirect to a post")
+    return resolved
+
+
 def get_post_id(url: str) -> str:
     _, path = _validate_reddit_url(url)
+    if "/s/" in path:
+        _, path = _validate_reddit_url(_resolve_share_url(url))
     return _post_id_from_path(path)
 
 
 class Reddit(BasePlatform):
-    def __init__(self):
-        self.browser = BrowserManager()
-        self.session = SessionManager()
-        self.platform = "reddit"
-        self._last_post_id: str | None = None
+    platform = "reddit"
+    display_name = "Reddit"
+    login_url = "https://www.reddit.com/login/"
+
+    def _validate_url(self, url: str) -> None:
+        _, path = _validate_reddit_url(url)
+        if "/s/" not in path:
+            _post_id_from_path(path)
 
     def get_post_id(self, url: str) -> str:
-        _, path = _validate_reddit_url(url)
-        if "/s/" in path and self._last_post_id is not None:
-            return self._last_post_id
-        return _post_id_from_path(path)
-
-    @asynccontextmanager
-    async def _context(
-        self, saved_state: StorageState | None
-    ) -> AsyncGenerator[BrowserContext]:
-        context = await self.browser.new_context(saved_state)
-        try:
-            yield context
-        finally:
-            await context.close()
-
-    async def login(self) -> None:
-        saved_state = self.session.load(self.platform)
-        async with self._context(saved_state) as context:
-            if saved_state and await self.is_logged_in(context):
-                print("Already logged in")
-                return
-            if saved_state:
-                self.session.delete(self.platform)
-                await context.clear_cookies()
-                print("Saved session expired; please log in again")
-
-            page = await context.new_page()
-            print("Page created")
-
-            await page.goto(
-                "https://www.reddit.com/login/",
-                wait_until="domcontentloaded",
-                timeout=30000,
-            )
-            print("Waiting for login...")
-
-            try:
-                async with asyncio.timeout(300):
-                    while not await self.is_logged_in(context, page):
-                        await asyncio.sleep(1)
-            except TimeoutError as exc:
-                raise TimeoutError(
-                    "Reddit login was not detected within 5 minutes"
-                ) from exc
-            print("Login detected")
-
-            await self.session.save(self.platform, context)
-            print("Session saved")
+        return get_post_id(url)
 
     async def is_logged_in(
         self, context: BrowserContext, page: Page | None = None
@@ -269,7 +232,6 @@ class Reddit(BasePlatform):
             if "/s/" in final_path:
                 raise RuntimeError("Reddit share link did not redirect to a post")
             post_id = _post_id_from_path(final_path)
-            self._last_post_id = post_id
 
             try:
                 await page.locator("shreddit-post").first.wait_for(
@@ -310,28 +272,3 @@ class Reddit(BasePlatform):
             raise RuntimeError(f"Could not fetch Reddit page: {exc}") from exc
         finally:
             page.remove_listener("response", record_media)
-
-    async def fetch(self, url: str) -> RedditPost:
-        _, path = _validate_reddit_url(url)
-        if "/s/" not in path:
-            _post_id_from_path(path)
-
-        saved_state = self.session.load(self.platform)
-        if saved_state is None:
-            raise RuntimeError("No saved Reddit session; log in first")
-
-        try:
-            async with self._context(saved_state) as context:
-                if not await self.is_logged_in(context):
-                    raise RuntimeError("Reddit session expired; log in again")
-                page = await context.new_page()
-                try:
-                    return await self.fetch_with_page(page, url)
-                finally:
-                    await page.close()
-        except PlaywrightError as exc:
-            raise RuntimeError(f"Could not fetch Reddit page: {exc}") from exc
-
-    async def close(self) -> None:
-        await self.browser.close()
-        self.session.close()

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Any, cast
 
+from platforms.config import PLATFORMS
 from database import InstagramPosts, RedditPosts, XPosts
 from services.downloader import download_images, download_videos
 from services.frames import Frame, extract_frames
@@ -34,9 +35,9 @@ def _process_post(
     post: Any,
     frames_by_video: list[list[Frame]] | None = None,
 ) -> dict[str, Any]:
-    db_cls = PLATFORM_DATABASES.get(platform)
-    if db_cls is None:
+    if platform not in PLATFORMS:
         raise ValueError(f"Unsupported platform: {platform}")
+    db_cls = PLATFORM_DATABASES[platform]
     db = db_cls()
     try:
         existing_videos, existing_images = db.get_media_paths(post_id)

@@ -9,7 +9,7 @@ from mcp import types
 from mcp.server.fastmcp import FastMCP
 from playwright.async_api import BrowserContext, Page, StorageState
 
-from config import ENABLED_PLATFORMS
+from platforms.config import ENABLED_PLATFORMS, PLATFORMS as PLATFORM_CONFIGS
 from platforms.instagram import Instagram
 from platforms.reddit import Reddit
 from platforms.x import X
@@ -31,17 +31,11 @@ PLATFORMS: dict[str, type[Instagram | X | Reddit]] = {
     "reddit": Reddit,
 }
 
-STARTUP_PLATFORMS = {
-    "instagram": ("https://www.instagram.com/", "python main.py ig login"),
-    "x": ("https://x.com/home", "python main.py x login"),
-    "reddit": ("https://www.reddit.com/", "python main.py reddit login"),
-}
-
 browser_manager: BrowserManager | None = None
 browser_context: BrowserContext | None = None
 tabs: dict[str, Page] = {}
 tab_locks: dict[str, asyncio.Lock] = {
-    platform: asyncio.Lock() for platform in PLATFORMS
+    platform: asyncio.Lock() for platform in PLATFORM_CONFIGS
 }
 
 
@@ -52,7 +46,7 @@ async def startup() -> None:
     try:
         states: dict[str, StorageState] = {}
         for platform in ENABLED_PLATFORMS:
-            _, login_cmd = STARTUP_PLATFORMS[platform]
+            login_cmd = PLATFORM_CONFIGS[platform].login_cmd
             state = sessions.load(platform)
             if state is None:
                 logger.warning(
@@ -88,7 +82,7 @@ async def startup() -> None:
         tabs[platform] = page
 
     for platform, page in tabs.items():
-        home_url = STARTUP_PLATFORMS[platform][0]
+        home_url = PLATFORM_CONFIGS[platform].home_url
         await page.goto(home_url, wait_until="domcontentloaded")
         logger.info("Opened %s tab at %s", platform, home_url)
 
@@ -144,7 +138,7 @@ async def _fetch_post(
         raise error
     page = tabs.get(platform)
     if page is None:
-        login_cmd = STARTUP_PLATFORMS[platform][1]
+        login_cmd = PLATFORM_CONFIGS[platform].login_cmd
         error = RuntimeError(
             f"No {platform} tab available; please log in with `{login_cmd}`"
         )

@@ -1,5 +1,4 @@
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
@@ -7,6 +6,7 @@ from dotenv import load_dotenv
 from groq import APIConnectionError, APIError, APIStatusError, Groq, RateLimitError
 
 from config import BASE_DIR
+from services.downloader import ffmpeg, ffprobe
 
 
 class TranscriptSegment(TypedDict):
@@ -29,16 +29,10 @@ def transcribe_video(video_path: Path | str) -> TranscriptionResult | None:
 
 
 def _has_audio_stream(video: Path | str) -> bool:
-    ffprobe = BASE_DIR / "bin" / "ffprobe.exe"
-    if not ffprobe.is_file():
-        ffprobe = shutil.which("ffprobe")
-    if not ffprobe:
-        raise RuntimeError("FFprobe is not available")
-
     try:
         result = subprocess.run(
             [
-                str(ffprobe),
+                str(ffprobe()),
                 "-v",
                 "error",
                 "-select_streams",
@@ -73,18 +67,10 @@ def extract_audio(video_path: Path | str) -> bytes | None:
     if not _has_audio_stream(video):
         return None
 
-    ffmpeg = BASE_DIR / "bin" / "ffmpeg.exe"
-    if not ffmpeg.is_file():
-        ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError(
-            "Place ffmpeg.exe in the project's bin folder or add FFmpeg to PATH"
-        )
-
     try:
         result = subprocess.run(
             [
-                str(ffmpeg),
+                str(ffmpeg()),
                 "-nostdin",
                 "-loglevel",
                 "error",
