@@ -130,6 +130,9 @@ class X(BasePlatform):
         self.session = SessionManager()
         self.platform = "x"
 
+    def get_post_id(self, url: str) -> str:
+        return _parse_post_url(url)[1]
+
     @asynccontextmanager
     async def _context(
         self, saved_state: StorageState | None

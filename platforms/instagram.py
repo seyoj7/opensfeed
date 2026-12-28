@@ -37,6 +37,9 @@ class Instagram(BasePlatform):
         self.session = SessionManager()
         self.platform = "instagram"
 
+    def get_post_id(self, url: str) -> str:
+        return _parse_post_url(url)
+
     @asynccontextmanager
     async def _context(
         self, saved_state: StorageState | None

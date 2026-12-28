@@ -14,7 +14,7 @@ from config import IMAGE_DIR, MAX_VIDEO_DURATION_SECONDS, VIDEO_DIR
 
 
 def _filename(platform: str, post_id: str, index: int) -> str:
-    if platform not in ("instagram", "x") or not re.fullmatch(
+    if platform not in ("instagram", "x", "reddit") or not re.fullmatch(
         r"[A-Za-z0-9_-]+", post_id
     ):
         raise ValueError("Invalid platform or post ID for media filename")

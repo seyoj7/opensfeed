@@ -1,9 +1,12 @@
 import json
 import sqlite3
-from typing import Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 from config import DATABASE_PATH
 from platforms.base import InstagramPost, XPost
 from services.transcriber import TranscriptionResult
+
+if TYPE_CHECKING:
+    from platforms.reddit import RedditPost
 
 
 class StoredTranscription(TypedDict):
@@ -50,6 +53,23 @@ def initialize_database(connection: sqlite3.Connection) -> None:
                 video_urls TEXT NOT NULL,
                 local_video_paths TEXT NOT NULL,
                 local_image_paths TEXT NOT NULL DEFAULT '[]',
+                transcriptions TEXT NOT NULL DEFAULT '[]'
+            )
+            """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS reddit_posts (
+                post_id TEXT PRIMARY KEY,
+                title TEXT,
+                body TEXT,
+                subreddit TEXT,
+                author TEXT,
+                score INTEGER,
+                posting_date TEXT,
+                image_urls TEXT NOT NULL,
+                video_urls TEXT NOT NULL,
+                local_video_paths TEXT NOT NULL,
+                local_image_paths TEXT NOT NULL DEFAULT '[]',
+                comments TEXT NOT NULL DEFAULT '[]',
                 transcriptions TEXT NOT NULL DEFAULT '[]'
             )
             """)
@@ -213,6 +233,50 @@ class InstagramPosts(_PlatformPosts):
                 json.dumps(post["video_urls"], ensure_ascii=False),
                 json.dumps(video_paths, ensure_ascii=False),
                 json.dumps(image_paths, ensure_ascii=False),
+                transcriptions,
+            ),
+        )
+        self.connection.commit()
+        return record
+
+
+class RedditPosts(_PlatformPosts):
+    _table = "reddit_posts"
+    _platform = "reddit"
+
+    def save(
+        self,
+        post_id: str,
+        post: "RedditPost",
+        video_paths: list[str | None],
+        image_paths: list[str],
+    ) -> dict[str, Any]:
+        transcriptions = self._existing_transcriptions(post_id)
+        record: dict[str, Any] = {
+            "platform": self._platform,
+            "post_id": post_id,
+            **post,
+            "local_video_paths": video_paths,
+        }
+        self.connection.execute(
+            """INSERT OR REPLACE INTO reddit_posts
+               (post_id, title, body, subreddit, author, score, posting_date,
+                image_urls, video_urls, local_video_paths, local_image_paths,
+                comments, transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                post_id,
+                post["title"],
+                post["body"],
+                post["subreddit"],
+                post["author"],
+                post["score"],
+                post["posting_date"],
+                json.dumps(post["image_urls"], ensure_ascii=False),
+                json.dumps(post["video_urls"], ensure_ascii=False),
+                json.dumps(video_paths, ensure_ascii=False),
+                json.dumps(image_paths, ensure_ascii=False),
+                json.dumps(post["comments"], ensure_ascii=False),
                 transcriptions,
             ),
         )

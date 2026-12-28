@@ -1,42 +1,43 @@
 import asyncio
 import logging
 from typing import Any, cast
-from urllib.parse import urlsplit
 
-from database import InstagramPosts, XPosts
-from platforms.base import InstagramPost, Post, XPost
+from database import InstagramPosts, RedditPosts, XPosts
 from services.downloader import download_images, download_videos
 from services.frames import Frame, extract_frames
 from services.transcriber import transcribe_video
 
+PLATFORM_DATABASES: dict[str, type[XPosts | InstagramPosts | RedditPosts]] = {
+    "x": XPosts,
+    "instagram": InstagramPosts,
+    "reddit": RedditPosts,
+}
 
-async def process_post(platform: str, url: str, post: Post) -> dict[str, Any]:
-    return await asyncio.to_thread(_process_post, platform, url, post)
+
+async def process_post(platform: str, post_id: str, post: Any) -> dict[str, Any]:
+    return await asyncio.to_thread(_process_post, platform, post_id, post)
 
 
 async def process_post_with_frames(
-    platform: str, url: str, post: Post
+    platform: str, post_id: str, post: Any
 ) -> tuple[dict[str, Any], list[list[Frame]]]:
     frames_by_video: list[list[Frame]] = []
     record = await asyncio.to_thread(
-        _process_post, platform, url, post, frames_by_video
+        _process_post, platform, post_id, post, frames_by_video
     )
     return record, frames_by_video
 
 
 def _process_post(
     platform: str,
-    url: str,
-    post: Post,
+    post_id: str,
+    post: Any,
     frames_by_video: list[list[Frame]] | None = None,
 ) -> dict[str, Any]:
-    post_id = urlsplit(url).path.strip("/").split("/")[-1]
-    if platform == "x":
-        db: XPosts | InstagramPosts = XPosts()
-    elif platform == "instagram":
-        db = InstagramPosts()
-    else:
+    db_cls = PLATFORM_DATABASES.get(platform)
+    if db_cls is None:
         raise ValueError(f"Unsupported platform: {platform}")
+    db = db_cls()
     try:
         existing_videos, existing_images = db.get_media_paths(post_id)
         if post["is_video"] and not any(post["video_urls"]):
@@ -52,14 +53,7 @@ def _process_post(
         image_paths = download_images(
             post["image_urls"], platform, post_id, existing_images
         )
-        if platform == "x":
-            record = cast(XPosts, db).save(
-                post_id, cast(XPost, post), video_paths, image_paths
-            )
-        else:
-            record = cast(InstagramPosts, db).save(
-                post_id, cast(InstagramPost, post), video_paths, image_paths
-            )
+        record = cast(Any, db).save(post_id, post, video_paths, image_paths)
         transcriptions: list[dict[str, Any] | None] = []
         for index, video_path in enumerate(video_paths):
             if video_path is None:

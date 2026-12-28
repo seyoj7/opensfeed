@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext, Page, StorageState
 
 from config import ENABLED_PLATFORMS
 from platforms.instagram import Instagram
+from platforms.reddit import Reddit
 from platforms.x import X
 from services.auth import SessionManager
 from services.browser import BrowserManager
@@ -24,14 +25,16 @@ logger = logging.getLogger("opensfeed")
 
 mcp = FastMCP("opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp")
 
-PLATFORMS: dict[str, type[Instagram | X]] = {
+PLATFORMS: dict[str, type[Instagram | X | Reddit]] = {
     "instagram": Instagram,
     "x": X,
+    "reddit": Reddit,
 }
 
 STARTUP_PLATFORMS = {
     "instagram": ("https://www.instagram.com/", "python main.py ig login"),
     "x": ("https://x.com/home", "python main.py x login"),
+    "reddit": ("https://www.reddit.com/", "python main.py reddit login"),
 }
 
 browser_manager: BrowserManager | None = None
@@ -152,7 +155,9 @@ async def _fetch_post(
     try:
         async with tab_locks[platform]:
             post = await client.fetch_with_page(page, url)
-        result, frames_by_video = await process_post_with_frames(platform, url, post)
+        result, frames_by_video = await process_post_with_frames(
+            platform, client.get_post_id(url), post
+        )
     except Exception:
         logger.exception("%s failed: platform=%s url=%s", tool, platform, url)
         raise
@@ -176,6 +181,14 @@ async def fetch_instagram_post(
 ) -> list[types.TextContent | types.ImageContent]:
     """Fetch an Instagram post or reel from its link. Returns the caption, images, video frames and transcripts."""
     return await _fetch_post("instagram", url)
+
+
+@mcp.tool(structured_output=False)
+async def fetch_reddit_post(
+    url: str,
+) -> list[types.TextContent | types.ImageContent]:
+    """Fetch a Reddit post from its link. Returns the title, text, subreddit, score, top comments, images, video frames and transcripts."""
+    return await _fetch_post("reddit", url)
 
 
 async def main() -> None:
