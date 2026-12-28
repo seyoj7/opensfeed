@@ -3,7 +3,7 @@ import base64
 import json
 import logging
 import sys
-from typing import Any, Literal
+from typing import Any
 
 from mcp import types
 from mcp.server.fastmcp import FastMCP
@@ -19,6 +19,7 @@ from services.post_processor import process_post_with_frames
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 logging.getLogger("mcp").setLevel(logging.WARNING)
+logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)
 logger = logging.getLogger("opensfeed")
 
 mcp = FastMCP("opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp")
@@ -130,16 +131,14 @@ def _build_tool_result(
     return content
 
 
-@mcp.tool(structured_output=False)
-async def fetch_post(
-    platform: Literal["instagram", "x"], url: str
+async def _fetch_post(
+    platform: str, url: str
 ) -> list[types.TextContent | types.ImageContent]:
-    """Fetch an Instagram or X post by URL."""
-
-    logger.info("fetch_post request: platform=%s url=%s", platform, url)
+    tool = f"fetch_{platform}_post"
+    logger.info("%s request: platform=%s url=%s", tool, platform, url)
     if platform not in ENABLED_PLATFORMS:
         error = RuntimeError(f"Platform '{platform}' is not enabled")
-        logger.error("fetch_post failed: platform=%s url=%s (%s)", platform, url, error)
+        logger.error("%s failed: platform=%s url=%s (%s)", tool, platform, url, error)
         raise error
     page = tabs.get(platform)
     if page is None:
@@ -147,7 +146,7 @@ async def fetch_post(
         error = RuntimeError(
             f"No {platform} tab available; please log in with `{login_cmd}`"
         )
-        logger.error("fetch_post failed: platform=%s url=%s (%s)", platform, url, error)
+        logger.error("%s failed: platform=%s url=%s (%s)", tool, platform, url, error)
         raise error
     client = PLATFORMS[platform]()
     try:
@@ -155,12 +154,28 @@ async def fetch_post(
             post = await client.fetch_with_page(page, url)
         result, frames_by_video = await process_post_with_frames(platform, url, post)
     except Exception:
-        logger.exception("fetch_post failed: platform=%s url=%s", platform, url)
+        logger.exception("%s failed: platform=%s url=%s", tool, platform, url)
         raise
     finally:
         await client.close()
-    logger.info("fetch_post succeeded: platform=%s url=%s", platform, url)
+    logger.info("%s succeeded: platform=%s url=%s", tool, platform, url)
     return _build_tool_result(result, frames_by_video)
+
+
+@mcp.tool(structured_output=False)
+async def fetch_x_post(
+    url: str,
+) -> list[types.TextContent | types.ImageContent]:
+    """Fetch an X (Twitter) post from its link. Returns the tweet text, quoted tweet, images, video frames and transcripts."""
+    return await _fetch_post("x", url)
+
+
+@mcp.tool(structured_output=False)
+async def fetch_instagram_post(
+    url: str,
+) -> list[types.TextContent | types.ImageContent]:
+    """Fetch an Instagram post or reel from its link. Returns the caption, images, video frames and transcripts."""
+    return await _fetch_post("instagram", url)
 
 
 async def main() -> None:
