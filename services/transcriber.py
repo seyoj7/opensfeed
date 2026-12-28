@@ -80,13 +80,13 @@ def extract_audio(video_path: Path | str) -> bytes | None:
                 "-map",
                 "0:a:0",
                 "-ac",
-                "2",
+                "1",
                 "-ar",
                 "16000",
                 "-c:a",
                 "libmp3lame",
                 "-b:a",
-                "64k",
+                "128k",
                 "-f",
                 "mp3",
                 "pipe:1",
@@ -152,7 +152,7 @@ def transcribe_audio(audio: bytes) -> TranscriptionResult:
             no_speech_prob = seg_dict.get("no_speech_prob")
             if (
                 no_speech_prob is not None
-                and float(cast(float | int | str, no_speech_prob)) > 0.6
+                and float(cast(float | int | str, no_speech_prob)) > 0.8
             ):
                 continue
             seg_text = seg_dict.get("text")
