@@ -15,7 +15,10 @@ PLATFORMS: dict[str, PlatformConfig] = {
     "reddit": PlatformConfig(
         "reddit", "https://www.reddit.com/", "python main.py reddit login"
     ),
+    "threads": PlatformConfig(
+        "threads", "https://www.threads.com/", "python main.py threads login"
+    ),
 }
 
 # Enabled platforms
-ENABLED_PLATFORMS = ["x", "instagram", "reddit"]
+ENABLED_PLATFORMS = ["x", "instagram", "reddit", "threads"]

@@ -2,7 +2,7 @@ import json
 import sqlite3
 from typing import Any, TypedDict, cast
 from config import DATABASE_PATH
-from platforms.base import InstagramPost, RedditPost, XPost
+from platforms.base import InstagramPost, RedditPost, ThreadsPost, XPost
 from services.transcriber import TranscriptionResult
 
 
@@ -67,6 +67,19 @@ def initialize_database(connection: sqlite3.Connection) -> None:
                 local_video_paths TEXT NOT NULL,
                 local_image_paths TEXT NOT NULL DEFAULT '[]',
                 comments TEXT NOT NULL DEFAULT '[]',
+                transcriptions TEXT NOT NULL DEFAULT '[]'
+            )
+            """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS threads_posts (
+                post_id TEXT PRIMARY KEY,
+                username TEXT,
+                text TEXT,
+                posting_date TEXT,
+                image_urls TEXT NOT NULL,
+                video_urls TEXT NOT NULL,
+                local_video_paths TEXT NOT NULL,
+                local_image_paths TEXT NOT NULL DEFAULT '[]',
                 transcriptions TEXT NOT NULL DEFAULT '[]'
             )
             """)
@@ -274,6 +287,46 @@ class RedditPosts(_PlatformPosts):
                 json.dumps(video_paths, ensure_ascii=False),
                 json.dumps(image_paths, ensure_ascii=False),
                 json.dumps(post["comments"], ensure_ascii=False),
+                transcriptions,
+            ),
+        )
+        self.connection.commit()
+        return record
+
+
+class ThreadsPosts(_PlatformPosts):
+    _table = "threads_posts"
+    _platform = "threads"
+
+    def save(
+        self,
+        post_id: str,
+        post: ThreadsPost,
+        video_paths: list[str | None],
+        image_paths: list[str],
+    ) -> dict[str, Any]:
+        transcriptions = self._existing_transcriptions(post_id)
+        record: dict[str, Any] = {
+            "platform": self._platform,
+            "post_id": post_id,
+            **post,
+            "local_video_paths": video_paths,
+        }
+        self.connection.execute(
+            """INSERT OR REPLACE INTO threads_posts
+               (post_id, username, text, posting_date,
+                image_urls, video_urls, local_video_paths, local_image_paths,
+                transcriptions)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                post_id,
+                post["username"],
+                post["text"],
+                post["posting_date"],
+                json.dumps(post["image_urls"], ensure_ascii=False),
+                json.dumps(post["video_urls"], ensure_ascii=False),
+                json.dumps(video_paths, ensure_ascii=False),
+                json.dumps(image_paths, ensure_ascii=False),
                 transcriptions,
             ),
         )

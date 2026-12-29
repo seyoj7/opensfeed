@@ -54,7 +54,18 @@ class RedditPost(TypedDict):
     comments: list[RedditComment]
 
 
-Post = XPost | InstagramPost | RedditPost
+class ThreadsPost(TypedDict):
+    post_id: str
+    username: str | None
+    text: str | None
+    image_urls: list[str]
+    video_urls: list[str | None]
+    is_video: bool
+    is_image: bool
+    posting_date: str | None
+
+
+Post = XPost | InstagramPost | RedditPost | ThreadsPost
 
 
 class BasePlatform(ABC):

@@ -2,6 +2,7 @@ import json
 import asyncio
 import argparse
 import sys
+from typing import Any, cast
 import config
 
 config.HEADLESS = False
@@ -10,15 +11,17 @@ config.DEBUG_SAVE_FRAMES = True
 from platforms.config import PLATFORMS as PLATFORM_CONFIGS
 from platforms.instagram import Instagram
 from platforms.reddit import Reddit
+from platforms.threads import Threads
 from platforms.x import X
 from services.post_processor import process_post
 
 
 async def main() -> None:
-    platform_classes: dict[str, type[Instagram | X | Reddit]] = {
+    platform_classes: dict[str, type[Instagram | X | Reddit | Threads]] = {
         "x": X,
         "instagram": Instagram,
         "reddit": Reddit,
+        "threads": Threads,
     }
     cli_aliases = {"ig": "instagram"}
 
@@ -27,7 +30,8 @@ async def main() -> None:
         "platform", choices=list(PLATFORM_CONFIGS) + list(cli_aliases)
     )
     parser.add_argument(
-        "target", help="'login' or an Instagram post/Reel, X post, or Reddit post URL"
+        "target",
+        help="'login' or an Instagram post/Reel, X post, Reddit post, or Threads post URL",
     )
     args = parser.parse_args()
 
@@ -41,9 +45,10 @@ async def main() -> None:
             await platform.login()
         else:
             post = await platform.fetch(args.target)
-            record = await process_post(
-                platform_name, platform.get_post_id(args.target), post
-            )
+            post_id: str = cast(dict[str, Any], post).get(
+                "post_id"
+            ) or platform.get_post_id(args.target)
+            record = await process_post(platform_name, post_id, post)
             reconfigure = getattr(sys.stdout, "reconfigure", None)
             if callable(reconfigure):
                 reconfigure(encoding="utf-8")

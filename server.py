@@ -5,7 +5,7 @@ import logging
 import random
 import sys
 import time
-from typing import Any
+from typing import Any, cast
 
 from mcp import types
 from mcp.server.fastmcp import FastMCP
@@ -14,6 +14,7 @@ from playwright.async_api import BrowserContext, Page, StorageState
 from platforms.config import ENABLED_PLATFORMS, PLATFORMS as PLATFORM_CONFIGS
 from platforms.instagram import Instagram
 from platforms.reddit import Reddit
+from platforms.threads import Threads
 from platforms.x import X
 from services.auth import SessionManager
 from services.browser import BrowserManager
@@ -27,10 +28,11 @@ logger = logging.getLogger("opensfeed")
 
 mcp = FastMCP("opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp")
 
-PLATFORMS: dict[str, type[Instagram | X | Reddit]] = {
+PLATFORMS: dict[str, type[Instagram | X | Reddit | Threads]] = {
     "instagram": Instagram,
     "x": X,
     "reddit": Reddit,
+    "threads": Threads,
 }
 
 browser_manager: BrowserManager | None = None
@@ -164,7 +166,9 @@ async def _fetch_post(
                 post = await client.fetch_with_page(page, url)
             finally:
                 last_fetch_time[key] = time.monotonic()
-        post_id = await asyncio.to_thread(client.get_post_id, url)
+        post_id: str = cast(dict[str, Any], post).get(
+            "post_id"
+        ) or await asyncio.to_thread(client.get_post_id, url)
         result, frames_by_video = await process_post_with_frames(
             platform, post_id, post
         )
@@ -199,6 +203,14 @@ async def fetch_reddit_post(
 ) -> list[types.TextContent | types.ImageContent]:
     """Fetch a Reddit post from its link. Returns the title, text, subreddit, score, top comments, images, video frames and transcripts."""
     return await _fetch_post("reddit", url)
+
+
+@mcp.tool(structured_output=False)
+async def fetch_threads_post(
+    url: str,
+) -> list[types.TextContent | types.ImageContent]:
+    """Fetch a Threads post from its link. Returns the text, images, video frames and transcripts."""
+    return await _fetch_post("threads", url)
 
 
 async def main() -> None:

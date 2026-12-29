@@ -3,15 +3,18 @@ import logging
 from typing import Any, cast
 
 from platforms.config import PLATFORMS
-from database import InstagramPosts, RedditPosts, XPosts
+from database import InstagramPosts, RedditPosts, ThreadsPosts, XPosts
 from services.downloader import download_images, download_videos
 from services.frames import Frame, extract_frames
 from services.transcriber import transcribe_video
 
-PLATFORM_DATABASES: dict[str, type[XPosts | InstagramPosts | RedditPosts]] = {
+PLATFORM_DATABASES: dict[
+    str, type[XPosts | InstagramPosts | RedditPosts | ThreadsPosts]
+] = {
     "x": XPosts,
     "instagram": InstagramPosts,
     "reddit": RedditPosts,
+    "threads": ThreadsPosts,
 }
 
 
