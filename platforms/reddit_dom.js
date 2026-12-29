@@ -89,6 +89,11 @@ const extractImages = (post) => {
 
 const extractVideo = (post) => {
   const player = post.querySelector("shreddit-player, shreddit-player-2");
+  const srcAttr = toHttps(player?.getAttribute("src"));
+  if (srcAttr && srcAttr.includes(".m3u8")) {
+    return { url: srcAttr, isGif: Boolean(player?.hasAttribute("gif")) };
+  }
+
   const packaged = player?.getAttribute("packaged-media-json");
   if (packaged) {
     try {
@@ -104,7 +109,6 @@ const extractVideo = (post) => {
     }
   }
 
-  const srcAttr = toHttps(player?.getAttribute("src"));
   if (srcAttr) {
     return { url: srcAttr, isGif: Boolean(player?.hasAttribute("gif")) };
   }

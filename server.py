@@ -148,8 +148,9 @@ async def _fetch_post(
     try:
         async with tab_locks[platform]:
             post = await client.fetch_with_page(page, url)
+        post_id = await asyncio.to_thread(client.get_post_id, url)
         result, frames_by_video = await process_post_with_frames(
-            platform, client.get_post_id(url), post
+            platform, post_id, post
         )
     except Exception:
         logger.exception("%s failed: platform=%s url=%s", tool, platform, url)

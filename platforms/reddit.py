@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 import subprocess
 from pathlib import Path
@@ -131,6 +132,10 @@ def _mux_video_and_audio(
                 raise RuntimeError(f"Could not merge Reddit video and audio: {detail}")
             out_tmp.replace(output_path)
         else:
+            logging.warning(
+                "Could not find audio for Reddit video %s; saving without audio",
+                post_id,
+            )
             video_tmp.replace(output_path)
         return output_path
     finally:
@@ -208,7 +213,7 @@ class Reddit(BasePlatform):
             if (
                 resp.ok
                 and resp.url.startswith("https://v.redd.it/")
-                and (".m3u8" in resp.url or "DASH_" in resp.url)
+                and (".m3u8" in resp.url or "DASH_" in resp.url or "CMAF_" in resp.url)
                 and "AUDIO" not in resp.url.upper()
                 and resp.url not in recorded_video_urls
             ):
