@@ -2,7 +2,9 @@ import asyncio
 import base64
 import json
 import logging
+import random
 import sys
+import time
 from typing import Any
 
 from mcp import types
@@ -34,9 +36,16 @@ PLATFORMS: dict[str, type[Instagram | X | Reddit]] = {
 browser_manager: BrowserManager | None = None
 browser_context: BrowserContext | None = None
 tabs: dict[str, Page] = {}
-tab_locks: dict[str, asyncio.Lock] = {
-    platform: asyncio.Lock() for platform in PLATFORM_CONFIGS
-}
+tab_locks: dict[str, asyncio.Lock] = {}
+last_fetch_time: dict[str, float] = {}
+
+
+def _session_key(platform: str) -> str:
+    return platform
+
+
+for _platform in PLATFORM_CONFIGS:
+    tab_locks[_session_key(_platform)] = asyncio.Lock()
 
 
 async def startup() -> None:
@@ -144,10 +153,17 @@ async def _fetch_post(
         )
         logger.error("%s failed: platform=%s url=%s (%s)", tool, platform, url, error)
         raise error
+    key = _session_key(platform)
     client = PLATFORMS[platform]()
     try:
-        async with tab_locks[platform]:
-            post = await client.fetch_with_page(page, url)
+        async with tab_locks[key]:
+            last = last_fetch_time.get(key)
+            if last is not None and time.monotonic() - last < 5:
+                await asyncio.sleep(random.uniform(2, 5))
+            try:
+                post = await client.fetch_with_page(page, url)
+            finally:
+                last_fetch_time[key] = time.monotonic()
         post_id = await asyncio.to_thread(client.get_post_id, url)
         result, frames_by_video = await process_post_with_frames(
             platform, post_id, post

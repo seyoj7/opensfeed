@@ -1,4 +1,5 @@
 import asyncio
+import random
 import re
 from http.client import HTTPMessage
 from pathlib import Path
@@ -10,6 +11,7 @@ from playwright.async_api import BrowserContext, Page, Response
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from platforms.base import BasePlatform, XPost
+from services.downloader import USER_AGENT
 
 _M3U8_RE = re.compile(r"/pl/[^/]+\.m3u8(?:\?|$)")
 _M3U8_URL_RE = re.compile(
@@ -81,7 +83,10 @@ def _resolve_tco_url(url: str) -> str | None:
     opener = build_opener(_NoRedirect)
     for method in ("HEAD", "GET"):
         try:
-            opener.open(Request(url, method=method), timeout=10)
+            opener.open(
+                Request(url, headers={"User-Agent": USER_AGENT}, method=method),
+                timeout=10,
+            )
             return None
         except HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308):
@@ -206,7 +211,14 @@ class X(BasePlatform):
                     if not clicked:
                         return None
                 else:
-                    await play_element.click(force=True)
+                    await play_element.scroll_into_view_if_needed()
+                    box = await play_element.bounding_box()
+                    if box is not None:
+                        x = box["x"] + box["width"] / 2 + random.uniform(-4, 4)
+                        y = box["y"] + box["height"] / 2 + random.uniform(-4, 4)
+                        await page.mouse.move(x, y)
+                    await asyncio.sleep(random.uniform(0.3, 0.8))
+                    await play_element.click()
                     clicked = True
             except PlaywrightTimeoutError:
                 pass
@@ -216,7 +228,7 @@ class X(BasePlatform):
             finally:
                 await play.dispose()
 
-            wait_until = min(deadline, loop.time() + 1.5)
+            wait_until = min(deadline, loop.time() + random.uniform(2, 3))
             while loop.time() < wait_until:
                 matched = find_match()
                 if matched is not None:
