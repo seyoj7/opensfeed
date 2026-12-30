@@ -86,11 +86,14 @@ def _process_post(
                     }
                 )
             else:
-                text = transcription["transcription"].strip()
+                segments = transcription.get("segments")
+                if segments is None:
+                    text = transcription["transcription"].strip()
+                    segments = [{"text": text}] if text else []
                 transcriptions.append(
                     {
                         "language": transcription["language"],
-                        "segments": [{"text": text}] if text else [],
+                        "segments": segments,
                     }
                 )
     finally:

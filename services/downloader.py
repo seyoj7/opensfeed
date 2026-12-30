@@ -16,6 +16,7 @@ from config import (
     IMAGE_DIR,
     MAX_VIDEO_DURATION_SECONDS,
     VIDEO_DIR,
+    VIDEO_DOWNLOAD_TIMEOUT_SECONDS,
 )
 from platforms.config import PLATFORMS
 
@@ -175,6 +176,7 @@ def download_videos(
                             check=True,
                             capture_output=True,
                             text=True,
+                            timeout=VIDEO_DOWNLOAD_TIMEOUT_SECONDS,
                         )
                     else:
                         with urlopen(
@@ -182,6 +184,10 @@ def download_videos(
                             timeout=30,
                         ) as source, temporary.open("xb") as target:
                             shutil.copyfileobj(source, target)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(
+                    f"Video {index} download timed out after {VIDEO_DOWNLOAD_TIMEOUT_SECONDS}s"
+                ) from exc
             except (OSError, subprocess.CalledProcessError) as exc:
                 raise RuntimeError(f"Could not download video {index}: {exc}") from exc
             paths.append(path)
@@ -251,3 +257,50 @@ def download_images(
             path.unlink(missing_ok=True)
         raise
     return [str(path) for path in paths]
+
+
+def encode_images(image_paths: Sequence[str | Path]) -> list[bytes]:
+    scale_filter = (
+        "scale=w='if(gte(iw,ih),min(iw,768),-2)':"
+        "h='if(gte(iw,ih),-2,min(ih,768))':out_range=pc,"
+        "format=yuvj420p"
+    )
+    encoded: list[bytes] = []
+    for index, image_path in enumerate(image_paths, 1):
+        path = Path(image_path)
+        try:
+            if not path.is_file():
+                raise FileNotFoundError(f"Image not found: {path}")
+            result = subprocess.run(
+                [
+                    str(ffmpeg()),
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    str(path),
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    scale_filter,
+                    "-q:v",
+                    "4",
+                    "-c:v",
+                    "mjpeg",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            data = result.stdout
+            if not data or not data.startswith(b"\xff\xd8"):
+                raise RuntimeError(f"FFmpeg produced no valid JPEG for {path}")
+            end = data.rfind(b"\xff\xd9")
+            if end == -1:
+                raise RuntimeError(f"Could not parse JPEG output for {path}")
+            encoded.append(data[: end + 2])
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            logging.warning("Skipping image %s (%s): %s", index, path, exc)
+    return encoded

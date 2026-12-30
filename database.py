@@ -1,14 +1,15 @@
 import json
 import sqlite3
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 from config import DATABASE_PATH
 from platforms.base import InstagramPost, RedditPost, ThreadsPost, XPost
-from services.transcriber import TranscriptionResult
+from services.transcriber import TranscriptionResult, TranscriptSegment
 
 
 class StoredTranscription(TypedDict):
     language: str
     transcription: str
+    segments: NotRequired[list[TranscriptSegment]]
 
 
 def _connect() -> sqlite3.Connection:
@@ -156,6 +157,7 @@ class _PlatformPosts:
         transcriptions[video_index] = {
             "language": result["language"],
             "transcription": result["transcription"],
+            "segments": result["segments"],
         }
         self.connection.execute(
             f"UPDATE {self._table} SET transcriptions = ? WHERE post_id = ?",

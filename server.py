@@ -18,6 +18,7 @@ from platforms.threads import Threads
 from platforms.x import X
 from services.auth import SessionManager
 from services.browser import BrowserManager
+from services.downloader import encode_images
 from services.frames import Frame
 from services.post_processor import process_post_with_frames
 
@@ -26,7 +27,9 @@ logging.getLogger("mcp").setLevel(logging.WARNING)
 logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)
 logger = logging.getLogger("opensfeed")
 
-mcp = FastMCP("opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp")
+mcp = FastMCP(
+    "opensfeed", host="127.0.0.1", port=8000, streamable_http_path="/mcp"
+)  # pyright: ignore[reportGeneralTypeIssues]
 
 PLATFORMS: dict[str, type[Instagram | X | Reddit | Threads]] = {
     "instagram": Instagram,
@@ -115,11 +118,21 @@ def _build_tool_result(
     result: dict[str, Any], frames_by_video: list[list[Frame]]
 ) -> list[types.TextContent | types.ImageContent]:
     payload = result.copy()
+    image_paths = cast(list[str], payload.get("local_image_paths") or [])
     payload.pop("local_video_paths", None)
     payload.pop("local_image_paths", None)
     content: list[types.TextContent | types.ImageContent] = [
         types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))
     ]
+    for image_index, image_data in enumerate(encode_images(image_paths), 1):
+        content.append(types.TextContent(type="text", text=f"Image {image_index}"))
+        content.append(
+            types.ImageContent(
+                type="image",
+                data=base64.b64encode(image_data).decode("ascii"),
+                mimeType="image/jpeg",
+            )
+        )
     for video_index, video_frames in enumerate(frames_by_video, 1):
         for frame in video_frames:
             content.append(
@@ -181,7 +194,9 @@ async def _fetch_post(
     return _build_tool_result(result, frames_by_video)
 
 
-@mcp.tool(structured_output=False)
+@mcp.tool(
+    structured_output=False
+)  # pyright: ignore[reportGeneralTypeIssues, reportUntypedFunctionDecorator]
 async def fetch_x_post(
     url: str,
 ) -> list[types.TextContent | types.ImageContent]:
@@ -189,7 +204,9 @@ async def fetch_x_post(
     return await _fetch_post("x", url)
 
 
-@mcp.tool(structured_output=False)
+@mcp.tool(
+    structured_output=False
+)  # pyright: ignore[reportGeneralTypeIssues, reportUntypedFunctionDecorator]
 async def fetch_instagram_post(
     url: str,
 ) -> list[types.TextContent | types.ImageContent]:
@@ -197,7 +214,9 @@ async def fetch_instagram_post(
     return await _fetch_post("instagram", url)
 
 
-@mcp.tool(structured_output=False)
+@mcp.tool(
+    structured_output=False
+)  # pyright: ignore[reportGeneralTypeIssues, reportUntypedFunctionDecorator]
 async def fetch_reddit_post(
     url: str,
 ) -> list[types.TextContent | types.ImageContent]:
@@ -205,7 +224,9 @@ async def fetch_reddit_post(
     return await _fetch_post("reddit", url)
 
 
-@mcp.tool(structured_output=False)
+@mcp.tool(
+    structured_output=False
+)  # pyright: ignore[reportGeneralTypeIssues, reportUntypedFunctionDecorator]
 async def fetch_threads_post(
     url: str,
 ) -> list[types.TextContent | types.ImageContent]:
@@ -221,7 +242,7 @@ async def main() -> None:
         print(
             "Opensfeed MCP server running at http://127.0.0.1:8000/mcp", file=sys.stderr
         )
-        await mcp.run_streamable_http_async()
+        await mcp.run_streamable_http_async()  # pyright: ignore[reportGeneralTypeIssues, reportUnknownMemberType]
     finally:
         await shutdown()
 
